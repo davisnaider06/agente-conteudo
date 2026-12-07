@@ -1,0 +1,28 @@
+{
+  "brand": "opus",
+  "id": "opus-001",
+  "slides": [
+    { "type": "cover", "tag": "IA NA OPERAÇÃO",
+      "title": "Sua empresa não precisa de mais um <em>chatbot</em>",
+      "subtitle": "Precisa de IA trabalhando <u>dentro da operação</u>",
+      "note": "spoiler: quase ninguém faz isso" },
+    { "type": "text", "tag": "01 // O PROBLEMA",
+      "title": "O chatbot responde. A operação continua <em>manual</em>.",
+      "body": "A maioria das empresas parou no primeiro passo: um assistente que <b>conversa</b>, mas não <mark>executa</mark>.<br><br>O pedido ainda é lançado à mão, o relatório ainda sai do Excel e o time ainda gasta horas em tarefa repetitiva." },
+    { "type": "point", "tag": "02 // O QUE MUDA", "num": "01",
+      "title": "Agentes que <u>executam</u> tarefas",
+      "body": "Em vez de só responder, o agente <b>abre o chamado, consulta o ERP, atualiza o pedido</b> e avisa o responsável.",
+      "note": "sem ninguém pedir" },
+    { "type": "point", "tag": "02 // O QUE MUDA", "num": "02",
+      "title": "Integração com os <em>seus</em> sistemas",
+      "body": "IA só gera resultado quando está ligada ao que já existe: <b>ERP, CRM, WhatsApp e planilhas</b>. <mark>Sem trocar de sistema.</mark>" },
+    { "type": "point", "tag": "02 // O QUE MUDA", "num": "03",
+      "title": "Resultado medido em <u>horas e reais</u>",
+      "body": "Cada automação começa com uma pergunta: <b>quantas horas por semana isso libera?</b> Se não dá para medir, não entra no projeto.",
+      "note": "regra nossa" },
+    { "type": "cta", "tag": "03 // PRÓXIMO PASSO",
+      "title": "Quais tarefas da sua empresa um agente já poderia <em>assumir</em>?",
+      "body": "Comente <b>AGENTE</b> e enviamos um diagnóstico gratuito da sua operação.",
+      "note": "é sério, comenta" }
+  ]
+}

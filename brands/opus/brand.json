@@ -1,0 +1,27 @@
+{
+  "name": "OPUS.NEX",
+  "handle": "@opusnex.ai",
+  "tagline": "Intelligence. Creation. Evolution.",
+  "promise": "Transformar inteligência em grandes realizações.",
+  "positioning": "Engenharia de IA aplicada para empresas de alta performance: sistemas autônomos, agentes e integração corporativa.",
+  "audience": "Donos, diretores e gestores de empresas médias e grandes que querem tirar custo e tempo da operação com IA.",
+  "tone": "Institucional, técnico, confiante e conciso. Frases curtas. Dado concreto antes de opinião. Nunca hype vazio, nunca emoji em excesso. pt-BR.",
+  "colors": {
+    "bg": "#0B0D12",
+    "surface": "#181C24",
+    "muted": "#8B95A5",
+    "light": "#F8FAFC",
+    "accent": "#00C2FF"
+  },
+  "fonts": {
+    "display": "Space Grotesk",
+    "body": "DM Sans",
+    "mono": "IBM Plex Mono"
+  },
+  "logo": { "white": "logo_white.png", "symbol_white": "symbol_white.png", "blend": "screen" },
+  "rules": [
+    "Fundo escuro como padrão; ciano só para destaque (1 elemento ou palavra por slide).",
+    "Tags técnicas em IBM Plex Mono no formato '01 // TEXTO'.",
+    "Nunca inventar números: todo dado precisa de fonte citada no slide."
+  ]
+}

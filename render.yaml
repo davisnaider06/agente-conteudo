@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: agente-conteudo
+    runtime: docker
+    plan: starter            # precisa ficar sempre ligado (o plano free dorme e o bot para)
+    healthCheckPath: /health
+    disk:                    # guarda rascunhos e imagens entre deploys
+      name: dados
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ADMIN_CHAT_IDS
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: IG_TOKEN_OPUS
+        sync: false
+      - key: IG_TOKEN_INSERT
+        sync: false

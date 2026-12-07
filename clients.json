@@ -1,0 +1,24 @@
+[
+  {
+    "id": "opus",
+    "name": "OPUS.NEX",
+    "brand": "opus",
+    "telegram_chat_ids": [],
+    "ig_user_id": "",
+    "ig_token_env": "IG_TOKEN_OPUS",
+    "auto_daily": false,
+    "auto_hour": 9,
+    "telegram_token_env": ""
+  },
+  {
+    "id": "insert",
+    "name": "Insert",
+    "brand": "insert",
+    "telegram_chat_ids": [],
+    "ig_user_id": "",
+    "ig_token_env": "IG_TOKEN_INSERT",
+    "auto_daily": false,
+    "auto_hour": 9,
+    "telegram_token_env": "TG_TOKEN_INSERT"
+  }
+]

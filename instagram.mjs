@@ -1,0 +1,70 @@
+// Instagram Graph API. Funciona com os dois tipos de token:
+//  - token do "Login do Instagram" (cadastro pelo site, começa com IG...) -> graph.instagram.com
+//  - token de Página do Facebook (configuração manual)                    -> graph.facebook.com
+// Publicação exige que as imagens estejam em URL PÚBLICA (o servidor serve /out em PUBLIC_URL).
+const V = process.env.IG_GRAPH_VERSION || 'v23.0';
+const hostFor = (token = '') => (token.startsWith('IG') ? `https://graph.instagram.com/${V}` : `https://graph.facebook.com/${V}`);
+
+async function call(method, path, params) {
+  const url = new URL(`${hostFor(params.access_token)}/${path}`);
+  const body = new URLSearchParams(params);
+  const res = method === 'GET'
+    ? await fetch(`${url}?${body}`)
+    : await fetch(url, { method, body });
+  const json = await res.json();
+  if (json.error) throw new Error(`Instagram: ${json.error.message}`);
+  return json;
+}
+
+async function waitReady(id, token) {
+  for (let i = 0; i < 30; i++) {
+    const { status_code } = await call('GET', id, { fields: 'status_code', access_token: token });
+    if (status_code === 'FINISHED') return;
+    if (status_code === 'ERROR' || status_code === 'EXPIRED') throw new Error(`Instagram: container ${id} ${status_code}`);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+  throw new Error('Instagram: tempo esgotado processando a mídia');
+}
+
+/** Publica carrossel. imageUrls: URLs públicas (2 a 10). Retorna o permalink. */
+export async function publishCarousel({ igUserId, token, imageUrls, caption }) {
+  const children = [];
+  for (const image_url of imageUrls) {
+    const { id } = await call('POST', `${igUserId}/media`, { image_url, is_carousel_item: 'true', access_token: token });
+    children.push(id);
+  }
+  for (const id of children) await waitReady(id, token);
+  const { id: container } = await call('POST', `${igUserId}/media`, {
+    media_type: 'CAROUSEL', children: children.join(','), caption, access_token: token,
+  });
+  await waitReady(container, token);
+  const { id: mediaId } = await call('POST', `${igUserId}/media_publish`, { creation_id: container, access_token: token });
+  const { permalink } = await call('GET', mediaId, { fields: 'permalink', access_token: token });
+  return permalink;
+}
+
+/** Publica reel a partir de uma URL pública de vídeo .mp4 */
+export async function publishReel({ igUserId, token, videoUrl, caption }) {
+  const { id } = await call('POST', `${igUserId}/media`, { media_type: 'REELS', video_url: videoUrl, caption, access_token: token });
+  await waitReady(id, token);
+  const { id: mediaId } = await call('POST', `${igUserId}/media_publish`, { creation_id: id, access_token: token });
+  const { permalink } = await call('GET', mediaId, { fields: 'permalink', access_token: token });
+  return permalink;
+}
+
+/** Resumo dos últimos posts, para o agente saber o que funciona na conta */
+export async function recentPerformance({ igUserId, token, limit = 12 }) {
+  const { data } = await call('GET', `${igUserId}/media`, {
+    fields: 'caption,media_type,timestamp,like_count,comments_count,permalink', limit: String(limit), access_token: token,
+  });
+  const rows = [];
+  for (const m of data) {
+    let extra = '';
+    try {
+      const ins = await call('GET', `${m.id}/insights`, { metric: 'reach,saved,shares', access_token: token });
+      extra = ins.data.map((d) => `${d.name}=${d.values?.[0]?.value ?? d.total_value?.value ?? '?'}`).join(' ');
+    } catch { /* métricas indisponíveis para alguns tipos de mídia */ }
+    rows.push(`- ${m.timestamp.slice(0, 10)} ${m.media_type} | ${m.like_count ?? 0} curtidas, ${m.comments_count ?? 0} coment. ${extra} | "${(m.caption || '').slice(0, 90).replace(/\n/g, ' ')}"`);
+  }
+  return rows.join('\n');
+}
