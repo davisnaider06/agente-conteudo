@@ -1,4 +1,4 @@
-// Clientes cadastrados pelo site de convite. Ficam no kv (Supabase ou data/kv), com os tokens, fora do git.
+// Clientes cadastrados pelo site de convite. Ficam no kv (Neon ou data/kv), com os tokens, fora do git.
 // Os clientes "fixos" continuam em clients.json + .env.
 import crypto from 'node:crypto';
 import { kvGet, kvSet } from './kv.mjs';

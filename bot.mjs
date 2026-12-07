@@ -218,7 +218,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     // aprovar e postar
     const ig = igOf(c);
     if (!ig.igUserId || !ig.token) return ctx.reply('✅ Aprovado! Mas o Instagram dessa marca ainda não está conectado, então não postei. Os arquivos estão salvos.');
-    if (!draft.urls && !PUBLIC_URL) return ctx.reply('✅ Aprovado, mas falta PUBLIC_URL (ou Supabase) para o Instagram baixar as imagens.');
+    if (!draft.urls && !PUBLIC_URL) return ctx.reply('✅ Aprovado, mas falta PUBLIC_URL (ou DATABASE_URL) para o Instagram baixar as imagens.');
     try {
       await ctx.reply('📤 Postando no Instagram...');
       const imageUrls = draft.urls ?? draft.files.map((f) => `${PUBLIC_URL}/out/${path.relative(OUT, f).split(path.sep).join('/')}`);
