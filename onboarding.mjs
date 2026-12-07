@@ -23,8 +23,10 @@ export async function exchangeCode(code) {
   if (!r.access_token) throw new Error(r.error_message || r.error?.message || 'falha no login do Instagram');
   const long = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: IG_APP_SECRET, access_token: r.access_token })}`).then((x) => x.json());
   if (!long.access_token) throw new Error(long.error?.message || 'falha ao gerar token de longa duração');
-  const me = await fetch(`https://graph.instagram.com/${V}/me?${new URLSearchParams({ fields: 'user_id,username', access_token: long.access_token })}`).then((x) => x.json());
+  const me = await fetch(`https://graph.instagram.com/${V}/me?${new URLSearchParams({ fields: 'user_id,username,account_type', access_token: long.access_token })}`).then((x) => x.json());
   if (me.error) throw new Error(me.error.message);
+  if (me.account_type && !['BUSINESS', 'MEDIA_CREATOR'].includes(me.account_type))
+    throw new Error(`a conta @${me.username} não é profissional. No app do Instagram: Configurações → Tipo de conta e ferramentas → Mudar para conta profissional, e tente de novo`);
   return { token: long.access_token, expires: Date.now() + long.expires_in * 1000, userId: String(me.user_id), username: me.username };
 }
 
@@ -54,6 +56,7 @@ main{width:100%;max-width:560px}h1{font-family:'Space Grotesk';font-size:34px;li
 .ok{color:#00C2FF;font-weight:700}label{display:block;font-size:14px;color:#8B95A5;margin:14px 0 6px}
 input,textarea,select{width:100%;background:#0B0D12;border:1px solid #2a3040;border-radius:10px;color:#F8FAFC;padding:12px;font:inherit}
 textarea{min-height:80px}input[type=color]{height:48px;padding:4px}.row{display:flex;gap:12px}.row>div{flex:1}
+.tip{background:#0B0D12;border-left:3px solid #00C2FF;padding:12px 14px;border-radius:6px;color:#F8FAFC!important;font-size:14px}
 .foot{color:#8B95A5;font-size:13px;text-align:center;margin-top:28px}
 </style></head><body><main>${body}<p class="foot">OPUS.NEX · Intelligence. Creation. Evolution.</p></main></body></html>`;
 
@@ -61,7 +64,7 @@ function invitePage(t, bot, msg = '') {
   const brandFile = path.join(brandDir(t.brand), 'brand.json');
   const b = fs.existsSync(brandFile) ? JSON.parse(fs.readFileSync(brandFile, 'utf8')) : null;
   const igOk = !!t.ig_token, tgOk = t.telegram_chat_ids.length > 0, brandOk = !!b;
-  const igUrl = `https://www.instagram.com/oauth/authorize?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', scope: SCOPES, state: t.invite })}`;
+  const igUrl = `https://www.instagram.com/oauth/authorize?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', scope: SCOPES, state: t.invite, force_reauth: 'true' })}`;
   const all = igOk && tgOk && brandOk;
   return page(`Cadastro · ${t.name}`, `
   <h1>Olá, ${esc(t.name)} 👋</h1>
@@ -69,7 +72,10 @@ function invitePage(t, bot, msg = '') {
   ${msg ? `<p class="sub ok">${esc(msg)}</p>` : ''}
   <section class="step ${igOk ? 'done' : ''}"><h2><span class="n">${igOk ? '✓' : 1}</span>Conectar Instagram</h2>
     ${igOk ? `<p>Conectado como <span class="ok">@${esc(t.ig_username)}</span>.</p><a class="btn ghost" href="${esc(igUrl)}">Trocar conta</a>`
-           : `<p>O agente vai ler o desempenho dos seus posts e publicar só o que você aprovar. A conta precisa ser profissional (Empresa ou Criador).</p><a class="btn" href="${esc(igUrl)}">Entrar com Instagram</a>`}
+           : !IG_APP_ID ? `<p>⏳ A conexão com o Instagram ainda está sendo liberada pela nossa equipe. Você pode seguir com os outros passos e voltar aqui depois.</p>`
+           : `<p>O agente vai ler o desempenho dos seus posts e publicar só o que você aprovar.</p>
+              <p class="tip">⚠️ <b>A conta precisa ser profissional</b> (Empresa ou Criador de conteúdo). Na tela do Instagram, entre com <b>a conta da marca</b>: se aparecer outra conta logada, toque em <b>"Trocar conta"</b> ou <b>"Não é você?"</b>.</p>
+              <a class="btn" href="${esc(igUrl)}">Entrar com Instagram</a>`}
   </section>
   <section class="step ${tgOk ? 'done' : ''}"><h2><span class="n">${tgOk ? '✓' : 2}</span>Conectar Telegram</h2>
     <p>${tgOk ? 'Conectado. É por lá que você aprova os posts.' : 'É por lá que você conversa com o agente e aprova cada post antes de ir pro ar. Toque no botão e depois em <b>Iniciar</b>.'}</p>
