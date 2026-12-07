@@ -12,7 +12,7 @@ import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } fro
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
 import { OUT, hasBrand as hasBrandFile, brandWriteDir } from './paths.mjs';
-import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic } from './kv.mjs';
+import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic, readFile, deleteFiles } from './kv.mjs';
 
 const MAX_ADJUSTS = Number(process.env.MAX_ADJUSTS_PER_POST ?? 3);
 
@@ -224,6 +224,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       const imageUrls = draft.urls ?? draft.files.map((f) => `${PUBLIC_URL}/out/${path.relative(OUT, f).split(path.sep).join('/')}`);
       const link = await publishCarousel({ ...ig, imageUrls, caption: draft.captionFull });
       delete state.drafts[c.id]; save();
+    deleteFiles(`${c.id}/${draft.id}/`).catch(() => {});
       await ctx.reply(`✅ Publicado: ${link}`);
       await notifyAdmins(bot, `✅ ${c.name} aprovou e foi publicado: ${link}`, chatId);
     } catch (e) {
@@ -282,6 +283,13 @@ const webhooks = new Map(!USE_WEBHOOK ? [] : bots.map(({ bot }, i) => [`/tg/${i}
 http.createServer(async (req, res) => {
   const wh = req.method === 'POST' && webhooks.get((req.url || '').split('?')[0]);
   if (wh) return wh(req, res);
+  // imagens guardadas no banco (o Instagram baixa daqui)
+  if (req.method === 'GET' && (req.url || '').startsWith('/f/')) {
+    const f = await readFile(decodeURIComponent(req.url.slice(3).split('?')[0])).catch(() => null);
+    if (!f) { res.statusCode = 404; return res.end(); }
+    res.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': 'public, max-age=86400' });
+    return res.end(f.data);
+  }
   try {
     if (await handleOnboarding(req, res, { botUsername: mainBot.botInfo?.username, onConnected })) return;
   } catch (e) { console.error(e); res.statusCode = 500; return res.end('erro'); }

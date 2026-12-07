@@ -17,9 +17,7 @@ services:
         sync: false
       - key: IG_TOKEN_INSERT
         sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_KEY
+      - key: DATABASE_URL
         sync: false
       - key: IG_APP_ID
         sync: false

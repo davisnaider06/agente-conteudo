@@ -1,32 +1,32 @@
-// Armazenamento chave -> JSON.
-// Com SUPABASE_URL + SUPABASE_SERVICE_KEY: salva no Supabase (sobrevive ao servidor dormir/reiniciar).
-// Sem eles: salva em arquivos locais em data/kv/ (uso no PC).
-// Leitura é síncrona (cache em memória carregado no boot); escrita atualiza o cache e grava em segundo plano.
+// Armazenamento chave -> JSON e arquivos (imagens dos posts).
+// Com DATABASE_URL (Neon/Postgres): tudo no banco, sobrevive ao servidor dormir/reiniciar.
+// Sem ele: arquivos locais em data/kv/ (uso no PC).
+// Leitura de chave é síncrona (cache em memória carregado no boot); escrita atualiza o cache e grava em segundo plano.
 import fs from 'node:fs';
 import path from 'node:path';
+import pg from 'pg';
 import { DATA } from './paths.mjs';
 
-const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
-const remote = !!(SUPABASE_URL && SUPABASE_SERVICE_KEY);
+const { DATABASE_URL, PUBLIC_URL } = process.env;
+const remote = !!DATABASE_URL;
+const pool = remote ? new pg.Pool({ connectionString: DATABASE_URL, max: Number(process.env.PG_POOL_MAX || 3), ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false } }) : null;
 const LOCAL = path.join(DATA, 'kv');
 const cache = new Map();
 let pending = Promise.resolve();
 
-const headers = () => ({
-  apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json',
-});
 const fileOf = (key) => path.join(LOCAL, encodeURIComponent(key) + '.json');
 
-/** Carrega tudo para o cache. Chamar uma vez no início. */
+/** Cria as tabelas (se preciso) e carrega tudo para o cache. Chamar uma vez no início. */
 export async function initKV() {
   if (remote) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/kv?select=key,value`, { headers: headers() });
-    if (!r.ok) throw new Error(`Supabase: ${r.status} ${await r.text()} (a tabela "kv" foi criada? ver SETUP.md)`);
-    for (const row of await r.json()) cache.set(row.key, row.value);
+    await pool.query(`create table if not exists kv (key text primary key, value jsonb not null, updated_at timestamptz default now());
+      create table if not exists files (path text primary key, type text not null, data bytea not null, created_at timestamptz default now());`);
+    const { rows } = await pool.query('select key, value from kv');
+    for (const r of rows) cache.set(r.key, r.value);
   } else if (fs.existsSync(LOCAL)) {
     for (const f of fs.readdirSync(LOCAL)) cache.set(decodeURIComponent(f.slice(0, -5)), JSON.parse(fs.readFileSync(path.join(LOCAL, f), 'utf8')));
   }
-  console.log(`Dados: ${remote ? 'Supabase' : 'arquivos locais'} (${cache.size} chaves)`);
+  console.log(`Dados: ${remote ? 'Postgres (Neon)' : 'arquivos locais'} (${cache.size} chaves)`);
 }
 
 export const kvGet = (key, fallback = null) => (cache.has(key) ? structuredClone(cache.get(key)) : fallback);
@@ -40,26 +40,37 @@ export function kvSet(key, value) {
     return;
   }
   // grava em ordem, sem travar quem chamou
-  pending = pending.then(() => fetch(`${SUPABASE_URL}/rest/v1/kv`, {
-    method: 'POST', headers: { ...headers(), Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({ key, value }),
-  }).then(async (r) => { if (!r.ok) console.error('Supabase kvSet:', r.status, await r.text()); })
-    .catch((e) => console.error('Supabase kvSet:', e.message)));
+  pending = pending.then(() => pool.query(
+    'insert into kv (key, value, updated_at) values ($1, $2, now()) on conflict (key) do update set value = excluded.value, updated_at = now()',
+    [key, JSON.stringify(value)],
+  )).catch((e) => console.error('kvSet:', e.message));
 }
 
 /** Espera as gravações pendentes (usar antes de encerrar). */
-export const kvFlush = () => pending;
+export const kvFlush = async () => { await pending; if (pool) await pool.end(); };
 
 // ---------- arquivos (imagens dos posts) ----------
-const BUCKET = process.env.SUPABASE_BUCKET || 'posts';
-export const storageEnabled = remote;
+// O Instagram baixa de <PUBLIC_URL>/f/<caminho>; o servidor lê do banco, então funciona mesmo depois de dormir.
+export const storageEnabled = remote && /^https:/.test(PUBLIC_URL || '');
 
-/** Sobe um arquivo para o Storage público e devolve a URL pública. */
+/** Guarda um arquivo no banco e devolve a URL pública. */
 export async function uploadPublic(localFile, remotePath) {
   const type = localFile.endsWith('.png') ? 'image/png' : localFile.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg';
-  const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${remotePath}`, {
-    method: 'POST', headers: { ...headers(), 'Content-Type': type, 'x-upsert': 'true' }, body: fs.readFileSync(localFile),
-  });
-  if (!r.ok) throw new Error(`Supabase Storage: ${r.status} ${await r.text()}`);
-  return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${remotePath}`;
+  await pool.query(
+    'insert into files (path, type, data) values ($1, $2, $3) on conflict (path) do update set type = excluded.type, data = excluded.data',
+    [remotePath, type, fs.readFileSync(localFile)],
+  );
+  return `${PUBLIC_URL}/f/${remotePath}`;
+}
+
+/** Lê um arquivo do banco (para a rota /f/). */
+export async function readFile(remotePath) {
+  if (!remote) return null;
+  const { rows } = await pool.query('select type, data from files where path = $1', [remotePath]);
+  return rows[0] ?? null;
+}
+
+/** Apaga os arquivos de um post já publicado (economiza espaço no plano grátis). */
+export async function deleteFiles(prefix) {
+  if (remote) await pool.query('delete from files where path like $1', [prefix.replace(/[%_]/g, '\\$&') + '%']);
 }
