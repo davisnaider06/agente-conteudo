@@ -1,8 +1,5 @@
 // Controle de gasto da API: soma o custo real de cada chamada e bloqueia ao bater o teto.
-import fs from 'node:fs';
-import path from 'node:path';
-
-const FILE = path.resolve('data', 'usage.json');
+import { kvGet, kvSet } from './kv.mjs';
 
 // US$ por milhão de tokens (preço de tabela da Anthropic)
 const PRICES = {
@@ -25,14 +22,11 @@ const month = () => new Date().toISOString().slice(0, 7);
 const today = () => new Date().toISOString().slice(0, 10);
 
 function load() {
-  let u = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : null;
+  let u = kvGet('usage');
   if (!u || u.month !== month()) u = { month: month(), spentUsd: 0, alerted: false, byClient: {}, postsByDay: {} };
   return u;
 }
-function save(u) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(u, null, 2));
-}
+const save = (u) => kvSet('usage', u);
 
 export function costOf(model, usage = {}) {
   const p = PRICES[model] ?? PRICES['claude-opus-5-5'];

@@ -1,7 +1,8 @@
 // Bot do Telegram: cliente e admin conversam com o agente, aprovam e o post vai pro Instagram.
 // Rodar: node bot.mjs   (precisa do .env preenchido, ver .env.example)
 import 'dotenv/config';
-import { Bot, InlineKeyboard, InputFile, InputMediaBuilder } from 'grammy';
+import { Bot, InlineKeyboard, InputFile, InputMediaBuilder, webhookCallback } from 'grammy';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,23 +11,30 @@ import { publishCarousel, recentPerformance } from './instagram.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
-import { OUT, hasBrand as hasBrandFile } from './paths.mjs';
+import { OUT, hasBrand as hasBrandFile, brandWriteDir } from './paths.mjs';
+import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic } from './kv.mjs';
 
 const MAX_ADJUSTS = Number(process.env.MAX_ADJUSTS_PER_POST ?? 3);
 
 const { TELEGRAM_BOT_TOKEN, PUBLIC_URL, PORT = 3000 } = process.env;
 const ADMINS = (process.env.ADMIN_CHAT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+await initKV();
 const staticClients = JSON.parse(fs.readFileSync('clients.json', 'utf8'));
 // clientes fixos (clients.json) + cadastrados pelo site (data/tenants.json)
 let clients = [];
 const reloadClients = () => { clients = [...staticClients, ...loadTenants()]; };
 reloadClients();
-const STATE_FILE = path.resolve('data', 'state.json');
+
 
 // ---------- estado persistido ----------
-fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-const state = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) : { drafts: {}, adminCtx: {}, lastAuto: {} };
-const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+// marcas cadastradas pelo site: recria os arquivos a partir do kv (o disco do servidor grátis é apagado ao dormir)
+for (const k of kvKeys('brand:')) {
+  const dir = brandWriteDir(k.slice(6));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(kvGet(k), null, 2));
+}
+const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
+const save = () => kvSet('state', state);
 const busy = new Set();
 
 const isAdmin = (chatId) => ADMINS.includes(String(chatId));
@@ -86,6 +94,10 @@ async function produce(bot, chatId, client, opts) {
       brand: client.brand, clientId: client.id, performance, onProgress: progress, ...opts,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
+    if (storageEnabled) {
+      progress('☁️ Guardando as imagens...');
+      post.urls = await Promise.all(post.files.map((f) => uploadPublic(f, `${client.id}/${post.id}/${path.basename(f)}`)));
+    }
     if (!opts.previous) countPost(client.id);
     state.drafts[client.id] = { ...post, chatId, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
     save();
@@ -206,10 +218,10 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     // aprovar e postar
     const ig = igOf(c);
     if (!ig.igUserId || !ig.token) return ctx.reply('✅ Aprovado! Mas o Instagram dessa marca ainda não está conectado, então não postei. Os arquivos estão salvos.');
-    if (!PUBLIC_URL) return ctx.reply('✅ Aprovado, mas falta PUBLIC_URL no servidor para o Instagram baixar as imagens.');
+    if (!draft.urls && !PUBLIC_URL) return ctx.reply('✅ Aprovado, mas falta PUBLIC_URL (ou Supabase) para o Instagram baixar as imagens.');
     try {
       await ctx.reply('📤 Postando no Instagram...');
-      const imageUrls = draft.files.map((f) => `${PUBLIC_URL}/out/${path.relative(OUT, f).split(path.sep).join('/')}`);
+      const imageUrls = draft.urls ?? draft.files.map((f) => `${PUBLIC_URL}/out/${path.relative(OUT, f).split(path.sep).join('/')}`);
       const link = await publishCarousel({ ...ig, imageUrls, caption: draft.captionFull });
       delete state.drafts[c.id]; save();
       await ctx.reply(`✅ Publicado: ${link}`);
@@ -259,7 +271,17 @@ const onConnected = (t, what) => {
   reloadClients();
   notifyAdmins(null, `🔗 ${t.name} conectou: ${what}${what === 'instagram' ? ` (@${t.ig_username})` : ''}`);
 };
+// Webhook: no servidor (URL https) o Telegram chama /tg/<n> e acorda o serviço grátis que estiver dormindo.
+// No PC (sem https) usa polling.
+const USE_WEBHOOK = /^https:/.test(PUBLIC_URL || '') && process.env.TELEGRAM_MODE !== 'polling';
+const WH_SECRET = crypto.createHash('sha256').update(String(TELEGRAM_BOT_TOKEN)).digest('hex').slice(0, 32);
+const webhooks = new Map(!USE_WEBHOOK ? [] : bots.map(({ bot }, i) => [`/tg/${i}`, webhookCallback(bot, 'http', {
+  secretToken: WH_SECRET, onTimeout: 'return', timeoutMilliseconds: 9000,
+})]));
+
 http.createServer(async (req, res) => {
+  const wh = req.method === 'POST' && webhooks.get((req.url || '').split('?')[0]);
+  if (wh) return wh(req, res);
   try {
     if (await handleOnboarding(req, res, { botUsername: mainBot.botInfo?.username, onConnected })) return;
   } catch (e) { console.error(e); res.statusCode = 500; return res.end('erro'); }
@@ -273,7 +295,14 @@ http.createServer(async (req, res) => {
   fs.createReadStream(file).pipe(res);
 }).listen(PORT, () => console.log(`Arquivos em :${PORT}/out`));
 
-for (const { bot, only } of bots) {
+for (const [i, { bot, only }] of bots.entries()) {
   bot.catch((err) => console.error(`Bot ${only ?? 'principal'}:`, err.error));
-  bot.start({ onStart: (me) => console.log(`Bot @${me.username} rodando (${only ?? 'principal/admin'})`) });
+  const label = only ?? 'principal/admin';
+  if (USE_WEBHOOK) {
+    await bot.init();
+    await bot.api.setWebhook(`${PUBLIC_URL}/tg/${i}`, { secret_token: WH_SECRET, drop_pending_updates: false });
+    console.log(`Bot @${bot.botInfo.username} via webhook (${label})`);
+  } else {
+    bot.start({ onStart: (me) => console.log(`Bot @${me.username} rodando por polling (${label})`) });
+  }
 }

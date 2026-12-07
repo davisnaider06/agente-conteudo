@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { tenantByInvite, updateTenant } from './store.mjs';
+import { kvSet } from './kv.mjs';
 import { brandDir, brandWriteDir } from './paths.mjs';
 
 const { IG_APP_ID, IG_APP_SECRET, PUBLIC_URL } = process.env;
@@ -105,6 +106,7 @@ function saveBrand(t, f) {
   const dir = brandWriteDir(t.brand);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(brand, null, 2));
+  kvSet(`brand:${t.brand}`, brand); // sobrevive ao servidor reiniciar
 }
 
 const readBody = (req) => new Promise((ok) => { let s = ''; req.on('data', (d) => { s += d; if (s.length > 2e4) req.destroy(); }); req.on('end', () => ok(Object.fromEntries(new URLSearchParams(s)))); });

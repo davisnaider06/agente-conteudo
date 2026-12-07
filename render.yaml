@@ -2,12 +2,8 @@ services:
   - type: web
     name: agente-conteudo
     runtime: docker
-    plan: starter            # precisa ficar sempre ligado (o plano free dorme e o bot para)
+    plan: free               # dorme sem uso; o Telegram acorda via webhook
     healthCheckPath: /health
-    disk:                    # guarda rascunhos e imagens entre deploys
-      name: dados
-      mountPath: /app/data
-      sizeGB: 1
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false
@@ -20,4 +16,14 @@ services:
       - key: IG_TOKEN_OPUS
         sync: false
       - key: IG_TOKEN_INSERT
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: IG_APP_ID
+        sync: false
+      - key: IG_APP_SECRET
+        sync: false
+      - key: ANTHROPIC_WORKSPACE_ID
         sync: false

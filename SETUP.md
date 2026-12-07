@@ -49,14 +49,35 @@ A assinatura do claude.ai **não** serve para a API. A conta é separada e cobra
 ### 3.4 Testar
 Com o bot rodando, mande `/desempenho` no Telegram. Se aparecer a lista dos últimos posts, a conexão funcionou.
 
-## 4. Colocar no ar (Render), para funcionar 24h sem o seu PC
-1. Suba esta pasta num repositório **privado** no GitHub. O `.env` não sobe, porque está no `.gitignore`.
-2. Em https://render.com → **New → Blueprint** → escolha o repositório. Ele lê o `render.yaml`.
-3. Preencha as variáveis que ele pedir com os mesmos valores do `.env`.
-4. Depois do primeiro deploy, copie a URL do serviço (`https://agente-conteudo-xxxx.onrender.com`), coloque em `PUBLIC_URL` e salve.
-5. **Desligue o bot do PC** quando o Render estiver no ar. Dois bots com o mesmo token brigam.
+## 4. Colocar no ar (Render grátis + Supabase grátis)
 
-Plano: Starter (~US$ 7/mês). O plano grátis "dorme" e o bot para de responder.
+O plano grátis do Render **dorme** depois de 15 min sem uso e **apaga o disco** ao dormir. Por isso:
+- o bot usa **webhook**: o Telegram acorda o servidor, e a primeira resposta depois de um tempo parado leva de 30 a 60 s;
+- clientes, tokens, gastos, rascunhos e marcas ficam no **Supabase**, e as imagens no **Supabase Storage**.
+
+### 4.1 Supabase (5 min)
+1. Acesse https://supabase.com, crie a conta e um projeto (região São Paulo).
+2. Em **SQL Editor**, rode:
+   ```sql
+   create table kv (key text primary key, value jsonb not null, updated_at timestamptz default now());
+   alter table kv enable row level security;  -- só a service key acessa
+   ```
+3. Em **Storage → New bucket**, crie o bucket `posts` e marque **Public**. O Instagram precisa baixar as imagens de lá.
+4. Em **Project Settings → API**, copie:
+   - **Project URL** → `SUPABASE_URL`
+   - **service_role key** → `SUPABASE_SERVICE_KEY`. É secreta: só no `.env` e no Render, nunca no front.
+
+### 4.2 GitHub
+Crie um repositório **privado** vazio em https://github.com/new e faça o push desta pasta.
+
+### 4.3 Render
+1. Acesse https://render.com → **New → Web Service** → conecte o repositório.
+2. Runtime: **Docker**. Plano: **Free**.
+3. Em **Environment**, cole as variáveis do `.env`: `ANTHROPIC_API_KEY`, `ANTHROPIC_WORKSPACE_ID` (se usar), `TELEGRAM_BOT_TOKEN`, `ADMIN_CHAT_IDS`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `IG_APP_ID`, `IG_APP_SECRET`, os limites `BUDGET_*` e os tokens por cliente.
+4. Faça o deploy. Copie a URL (`https://agente-conteudo-xxxx.onrender.com`), coloque em `PUBLIC_URL` e salve. O serviço reinicia e registra o webhook sozinho.
+5. **Desligue o bot do PC.** Com o webhook ativo, o bot no PC não recebe nada, e se ele for iniciado por polling ele derruba o webhook.
+
+**Limitação do grátis:** a sugestão automática diária (`auto_daily`) só dispara se o servidor estiver acordado no horário. Para garantir, use um "ping" grátis (ex.: cron-job.org chamando `<PUBLIC_URL>/health` a cada 10 min) ou passe para o Starter.
 
 ## 5. Cadastro automático de clientes (link de convite)
 O cliente se cadastra sozinho, sem você mexer no celular dele.

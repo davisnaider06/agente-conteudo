@@ -1,18 +1,10 @@
-// Clientes cadastrados pelo site de convite. Ficam em data/tenants.json (com os tokens, fora do git).
+// Clientes cadastrados pelo site de convite. Ficam no kv (Supabase ou data/kv), com os tokens, fora do git.
 // Os clientes "fixos" continuam em clients.json + .env.
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
+import { kvGet, kvSet } from './kv.mjs';
 
-const FILE = path.resolve('data', 'tenants.json');
-
-export function loadTenants() {
-  return fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : [];
-}
-function saveTenants(list) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
-}
+export const loadTenants = () => kvGet('tenants', []);
+const saveTenants = (list) => kvSet('tenants', list);
 
 const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'cliente';
 
