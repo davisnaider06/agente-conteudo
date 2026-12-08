@@ -37,6 +37,16 @@ export async function exchangeCode(code) {
     const dbg = await get('debug_token', { input_token: token, access_token: `${IG_APP_ID}|${IG_APP_SECRET}` });
     const id = dbg.data?.granular_scopes?.find((s) => /^instagram_/.test(s.scope) && s.target_ids?.length)?.target_ids[0];
     if (id) ig = await get(id, { fields: 'id,username', access_token: token });
+    if (!ig?.id) { // token de usuário do sistema: contas do Instagram do portfólio
+      const biz = await get('me/businesses', { fields: 'owned_instagram_accounts{id,username},client_instagram_accounts{id,username}', access_token: token });
+      const b = biz.data?.[0];
+      ig = b?.owned_instagram_accounts?.data?.[0] ?? b?.client_instagram_accounts?.data?.[0] ?? null;
+      if (!ig?.id) {
+        const ia = await get('me/instagram_accounts', { fields: 'id,username', access_token: token });
+        ig = ia.data?.[0] ?? null;
+        console.error('ig lookup', JSON.stringify({ pages, scopes: dbg.data?.granular_scopes, type: dbg.data?.type, biz, ia }).slice(0, 2000));
+      }
+    }
   }
   if (!ig?.id || ig.error) throw new Error('nenhuma conta profissional do Instagram foi liberada. Tente de novo e marque a conta do Instagram na tela de permissões');
   return { token, expires, userId: String(ig.id), username: ig.username };
