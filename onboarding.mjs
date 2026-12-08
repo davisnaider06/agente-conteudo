@@ -14,26 +14,38 @@ const SCOPES = 'instagram_business_basic,instagram_business_content_publish,inst
 const redirectUri = () => `${PUBLIC_URL}/ig/callback`;
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// ---------- Instagram OAuth ----------
+// ---------- Instagram via Login do Facebook para Empresas (login unificado) ----------
+// IG_APP_ID = ID do app na Meta; IG_APP_SECRET = chave secreta do app (Configurações do app > Básico);
+// IG_CONFIG_ID = identificação da configuração do login unificado.
+const CONFIG_ID = process.env.IG_CONFIG_ID || '2094217555298777';
+const G = `https://graph.facebook.com/${V}`;
+const get = (p, q) => fetch(`${G}/${p}?${new URLSearchParams(q)}`).then((x) => x.json());
+
 export async function exchangeCode(code) {
-  const r = await fetch('https://api.instagram.com/oauth/access_token', {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: IG_APP_ID, client_secret: IG_APP_SECRET, grant_type: 'authorization_code', redirect_uri: redirectUri(), code }),
-  }).then((x) => x.json());
-  if (!r.access_token) throw new Error(r.error_message || r.error?.message || 'falha no login do Instagram');
-  const long = await fetch(`https://graph.instagram.com/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: IG_APP_SECRET, access_token: r.access_token })}`).then((x) => x.json());
-  if (!long.access_token) throw new Error(long.error?.message || 'falha ao gerar token de longa duração');
-  const me = await fetch(`https://graph.instagram.com/${V}/me?${new URLSearchParams({ fields: 'user_id,username,account_type', access_token: long.access_token })}`).then((x) => x.json());
-  if (me.error) throw new Error(me.error.message);
-  if (me.account_type && !['BUSINESS', 'MEDIA_CREATOR'].includes(me.account_type))
-    throw new Error(`a conta @${me.username} não é profissional. No app do Instagram: Configurações → Tipo de conta e ferramentas → Mudar para conta profissional, e tente de novo`);
-  return { token: long.access_token, expires: Date.now() + long.expires_in * 1000, userId: String(me.user_id), username: me.username };
+  const r = await get('oauth/access_token', { client_id: IG_APP_ID, client_secret: IG_APP_SECRET, redirect_uri: redirectUri(), code });
+  if (!r.access_token) throw new Error(r.error?.message || 'falha no login');
+  let token = r.access_token, expires = r.expires_in ? Date.now() + r.expires_in * 1000 : Date.now() + 3650 * 864e5;
+  if (r.expires_in) { // token de usuário comum: troca por um de 60 dias
+    const l = await get('oauth/access_token', { grant_type: 'fb_exchange_token', client_id: IG_APP_ID, client_secret: IG_APP_SECRET, fb_exchange_token: token });
+    if (l.access_token) { token = l.access_token; expires = l.expires_in ? Date.now() + l.expires_in * 1000 : Date.now() + 60 * 864e5; }
+  }
+  // acha a conta do Instagram liberada no login
+  let ig = null;
+  const pages = await get('me/accounts', { fields: 'instagram_business_account{id,username}', access_token: token });
+  ig = pages.data?.find((p) => p.instagram_business_account)?.instagram_business_account ?? null;
+  if (!ig) {
+    const dbg = await get('debug_token', { input_token: token, access_token: `${IG_APP_ID}|${IG_APP_SECRET}` });
+    const id = dbg.data?.granular_scopes?.find((s) => /^instagram_/.test(s.scope) && s.target_ids?.length)?.target_ids[0];
+    if (id) ig = await get(id, { fields: 'id,username', access_token: token });
+  }
+  if (!ig?.id || ig.error) throw new Error('nenhuma conta profissional do Instagram foi liberada. Tente de novo e marque a conta do Instagram na tela de permissões');
+  return { token, expires, userId: String(ig.id), username: ig.username };
 }
 
 /** Renova tokens que vencem em menos de 10 dias (token do Instagram dura 60 dias). */
 export async function refreshTokens(tenants) {
   for (const t of tenants) {
-    if (!t.ig_token || t.ig_token_expires - Date.now() > 10 * 864e5) continue;
+    if (!t.ig_token?.startsWith('IG') || t.ig_token_expires - Date.now() > 10 * 864e5) continue;
     const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${t.ig_token}`).then((x) => x.json()).catch(() => ({}));
     if (r.access_token) updateTenant(t.id, { ig_token: r.access_token, ig_token_expires: Date.now() + r.expires_in * 1000 });
   }
@@ -64,7 +76,7 @@ function invitePage(t, bot, msg = '') {
   const brandFile = path.join(brandDir(t.brand), 'brand.json');
   const b = fs.existsSync(brandFile) ? JSON.parse(fs.readFileSync(brandFile, 'utf8')) : null;
   const igOk = !!t.ig_token, tgOk = t.telegram_chat_ids.length > 0, brandOk = !!b;
-  const igUrl = `https://www.instagram.com/oauth/authorize?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', scope: SCOPES, state: t.invite, force_reauth: 'true' })}`;
+  const igUrl = `https://www.facebook.com/${V}/dialog/oauth?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', config_id: CONFIG_ID, state: t.invite })}`;
   const all = igOk && tgOk && brandOk;
   return page(`Cadastro · ${t.name}`, `
   <h1>Olá, ${esc(t.name)} 👋</h1>
