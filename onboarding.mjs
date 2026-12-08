@@ -151,7 +151,7 @@ export async function handleOnboarding(req, res, { botUsername, onConnected }) {
   }
   if (url.pathname === '/ig/callback') {
     const t = tenantByInvite(url.searchParams.get('state') || '');
-    if (!t) { html(res, 400, page('Erro', '<h1>Link expirado</h1>')); return true; }
+    if (!t) { console.error('ig/callback sem convite', url.searchParams.get('state')); html(res, 400, page('Erro', '<h1>Link expirado</h1>')); return true; }
     const code = (url.searchParams.get('code') || '').replace(/#_$/, '');
     let msg;
     try {
@@ -160,7 +160,7 @@ export async function handleOnboarding(req, res, { botUsername, onConnected }) {
       updateTenant(t.id, { ig_token: ig.token, ig_token_expires: ig.expires, ig_user_id: ig.userId, ig_username: ig.username });
       onConnected?.({ ...t, ig_username: ig.username }, 'instagram');
       msg = `Instagram @${ig.username} conectado!`;
-    } catch (e) { msg = `Não deu certo: ${e.message}`; }
+    } catch (e) { msg = `Não deu certo: ${e.message}`; console.error('ig/callback', t.id, e.message); }
     res.writeHead(303, { Location: `/convite/${t.invite}?msg=${encodeURIComponent(msg)}` }); res.end();
     return true;
   }
