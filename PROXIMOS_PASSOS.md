@@ -1,12 +1,19 @@
-# Onde paramos (para continuar em outro PC)
+# Onde paramos (08/12/2026)
 
-- Servidor no ar: https://agente-conteudo.onrender.com (Render free + Neon). Bot do Telegram com webhook ok.
-- Falta: saldo na Anthropic, DATABASE_URL do Neon no Render (conferir), testar /post.
-- Meta app `agente-conteudo` (id 1848827616024771): "login unificado" do Instagram exige portfolio empresarial;
-  a conta do Davi e nova demais para criar. Plano A: Olavo (conta antiga) cria o portfolio em business.facebook.com,
-  adiciona Davi como admin e entra como admin do app; depois configurar redirect
-  https://agente-conteudo.onrender.com/ig/callback, permissoes instagram_business_* e testador; IG_APP_ID/IG_APP_SECRET no Render.
-- Plano B (so a OPUS): Graph API Explorer -> token com instagram_basic, instagram_content_publish,
-  instagram_manage_insights, pages_show_list, pages_read_engagement, business_management -> IG_TOKEN_OPUS no Render;
-  depois ajustar codigo para trocar por token de 60 dias e achar o id da conta IG.
-- Para retomar: abra este repo no Claude Code e diga "leia PROXIMOS_PASSOS.md e continue".
+## Pronto
+- Servidor: https://agente-conteudo.onrender.com (Render free + Neon ok, bot Telegram via webhook).
+- Auto-deploy do Render perdeu acesso ao GitHub (repo privado): fazer deploy manual (Manual Deploy > Deploy latest commit) ou reconectar GitHub no Render.
+- Meta app `agente-conteudo` (1848827616024771) PUBLICADO, portfolio Opus Nex (1651099792702183).
+  Login unificado (Login do Facebook para Empresas), config_id 2094217555298777, redirect /ig/callback.
+  Politica de privacidade: /privacidade e /exclusao-de-dados. IG_APP_ID e IG_APP_SECRET reais no Render.
+- onboarding.mjs usa facebook.com/dialog/oauth + troca em graph.facebook.com.
+
+## Pendente
+- Login funciona, mas o callback dava "nenhuma conta profissional do Instagram foi liberada".
+  Ultimo commit (d2c1244) busca a conta via me/businesses e me/instagram_accounts e loga `ig lookup` no Render.
+  Proximo: testar convite de novo; se falhar, ler log `ig lookup` no Render e ajustar.
+- Cuidado: teste feito no convite da Insert; nao conectar @opusnex.ai no cliente Insert.
+- Cliente precisa usar ate 11/12. Permissoes avancadas do Instagram podem exigir App Review; plano B: adicionar Facebook do cliente como Testador do app.
+- Saldo na Anthropic e testar /post.
+
+Para retomar: abra este repo no Claude Code e diga "leia PROXIMOS_PASSOS.md e continue".
