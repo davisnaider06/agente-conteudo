@@ -1,0 +1,24 @@
+import { Composition } from 'remotion';
+import { Reel } from './Reel.jsx';
+
+export const FPS = 30;
+const sample = {
+  script: { title: 'Exemplo', scenes: [{ narration: 'Exemplo de cena.', visual: 'hook', heading: 'Exemplo de cena', items: [], stat: null, highlight: 'cena' }] },
+  brand: { name: 'OPUS.NEX', handle: '@opusnex.ai', colors: { bg: '#0B0D12', surface: '#181C24', muted: '#8B95A5', light: '#F8FAFC', accent: '#00C2FF' }, fonts: { display: 'Space Grotesk', body: 'DM Sans', mono: 'IBM Plex Mono' }, logo: null },
+  audio: [{ audio: null, words: [{ text: 'Exemplo', start: 0, end: 0.5 }, { text: 'de', start: 0.5, end: 0.7 }, { text: 'cena.', start: 0.7, end: 1.2 }], duration: 3 }],
+};
+
+export const Root = () => (
+  <Composition
+    id="Reel"
+    component={Reel}
+    fps={FPS}
+    width={720}
+    height={1280}
+    durationInFrames={90}
+    defaultProps={sample}
+    calculateMetadata={({ props }) => ({
+      durationInFrames: props.audio.reduce((n, a) => n + Math.ceil(a.duration * FPS), 0),
+    })}
+  />
+);

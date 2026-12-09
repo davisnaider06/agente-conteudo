@@ -1,0 +1,57 @@
+# Renderiza um reel: o bot dispara este workflow com job_url; aqui gera a narração (Edge TTS, grátis),
+# monta o vídeo (Remotion) e devolve o MP4 para o bot. Teste manual: preencha test_job com o JSON do job.
+name: render-reel
+run-name: reel ${{ github.run_number }}
+on:
+  workflow_dispatch:
+    inputs:
+      job_url:
+        description: URL do job no bot (<PUBLIC_URL>/reel/job/<id>?t=<token>)
+        required: false
+      test_job:
+        description: (teste) JSON do job; gera o vídeo como artefato sem chamar o bot
+        required: false
+concurrency:
+  group: reel-${{ github.run_id }}
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: video
+    steps:
+      - name: Mascarar URL do job
+        working-directory: .
+        run: |
+          URL=$(jq -r '.inputs.job_url // ""' "$GITHUB_EVENT_PATH")
+          [ -n "$URL" ] && echo "::add-mask::$URL"
+          true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: video/package-lock.json
+      - name: Dependências
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-color-emoji > /dev/null
+          pip install -q edge-tts==7.4.2
+          npm ci --no-audit --no-fund
+      - name: Renderizar e enviar
+        if: inputs.job_url != ''
+        env:
+          JOB_URL: ${{ inputs.job_url }}
+        run: node scripts/job.mjs "$JOB_URL"
+      - name: Renderizar (teste)
+        if: inputs.job_url == ''
+        env:
+          TEST_JOB: ${{ inputs.test_job }}
+        run: |
+          printf '%s' "$TEST_JOB" > /tmp/test-job.json
+          node scripts/job.mjs --local /tmp/test-job.json
+      - uses: actions/upload-artifact@v4
+        if: inputs.job_url == ''
+        with:
+          name: reel
+          path: video/out/reel.mp4

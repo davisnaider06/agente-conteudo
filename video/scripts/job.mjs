@@ -1,0 +1,86 @@
+// Roda no GitHub Actions: baixa o roteiro do bot, gera narração (Edge TTS), renderiza o reel e devolve o MP4.
+// Uso: node scripts/job.mjs <JOB_URL>          (JOB_URL = <PUBLIC_URL>/reel/job/<id>?t=<token>)
+//      node scripts/job.mjs --local job.json   (teste local, sem enviar; usa áudio mudo se não houver TTS)
+import { bundle } from '@remotion/bundler';
+import { renderMedia, selectComposition } from '@remotion/renderer';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUB = path.join(ROOT, 'public');
+const OUT = path.join(ROOT, 'out', 'reel.mp4');
+const local = process.argv[2] === '--local';
+const jobUrl = local ? null : process.argv[2];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function send(url, body, type) {
+  // o servidor grátis pode estar dormindo: tenta de novo por até ~3 min
+  for (let i = 0; i < 8; i++) {
+    try {
+      const res = await fetch(url, { method: 'POST', body, headers: { 'content-type': type } });
+      if (res.ok) return;
+      console.error('envio falhou', res.status, await res.text().catch(() => ''));
+      if (res.status < 500 && res.status !== 429) return;
+    } catch (e) { console.error('envio erro', e.message); }
+    await sleep(20000);
+  }
+  throw new Error('não consegui devolver o vídeo ao servidor');
+}
+
+async function getJob() {
+  if (local) return JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+  for (let i = 0; i < 8; i++) {
+    try {
+      const res = await fetch(jobUrl);
+      if (res.ok) return res.json();
+      console.error('job', res.status);
+      if (res.status < 500) throw new Error(`job ${res.status}`);
+    } catch (e) { if (/job 4/.test(e.message)) throw e; console.error(e.message); }
+    await sleep(20000);
+  }
+  throw new Error('servidor não respondeu');
+}
+
+try {
+  const job = await getJob();
+  fs.rmSync(PUB, { recursive: true, force: true });
+  fs.mkdirSync(PUB, { recursive: true });
+  const jobFile = path.join(ROOT, 'job.json');
+  fs.writeFileSync(jobFile, JSON.stringify(job));
+
+  let audio;
+  if (process.env.FAKE_TTS) {
+    // teste sem internet: tempos estimados, sem som
+    audio = job.script.scenes.map((s) => {
+      const ws = s.narration.split(/\s+/); let t = 0.1;
+      const words = ws.map((w) => { const st = t; t += 0.32; return { text: w, start: st, end: t }; });
+      return { audio: null, words, duration: t + 0.45 };
+    });
+  } else {
+    execFileSync('python3', ['-I', path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
+    audio = JSON.parse(fs.readFileSync(path.join(PUB, 'words.json'), 'utf8'));
+  }
+
+  const inputProps = { script: job.script, brand: job.brand, audio };
+  console.log('bundling...');
+  const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
+  const browserExecutable = process.env.BROWSER_EXECUTABLE || null;
+  const composition = await selectComposition({ serveUrl, id: 'Reel', inputProps, browserExecutable });
+  console.log(`render ${composition.durationInFrames} frames (${(composition.durationInFrames / 30).toFixed(1)}s)`);
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  let last = -1;
+  await renderMedia({
+    composition, serveUrl, codec: 'h264', audioCodec: 'aac', crf: 23, pixelFormat: 'yuv420p',
+    outputLocation: OUT, inputProps, browserExecutable, chromiumOptions: { gl: 'swangle' },
+    onProgress: ({ progress }) => { const p = Math.floor(progress * 10); if (p !== last) { last = p; console.log(`${p * 10}%`); } },
+  });
+  const size = fs.statSync(OUT).size;
+  console.log(`ok ${OUT} ${(size / 1e6).toFixed(1)} MB`);
+  if (jobUrl) await send(jobUrl, fs.readFileSync(OUT), 'video/mp4');
+} catch (e) {
+  console.error(e);
+  if (jobUrl) await send(`${jobUrl}&fail=1`, String(e.message || e).slice(0, 500), 'text/plain').catch(() => {});
+  process.exit(1);
+}
