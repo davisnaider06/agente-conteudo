@@ -59,7 +59,7 @@ try {
       return { audio: null, words, duration: t + 0.45 };
     });
   } else {
-    execFileSync('python3', ['-I', path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
+    execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
     audio = JSON.parse(fs.readFileSync(path.join(PUB, 'words.json'), 'utf8'));
   }
 
