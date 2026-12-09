@@ -86,7 +86,7 @@ function invitePage(t, bot, msg = '') {
   const brandFile = path.join(brandDir(t.brand), 'brand.json');
   const b = fs.existsSync(brandFile) ? JSON.parse(fs.readFileSync(brandFile, 'utf8')) : null;
   const igOk = !!t.ig_token, tgOk = t.telegram_chat_ids.length > 0, brandOk = !!b;
-  const igUrl = `https://www.facebook.com/${V}/dialog/oauth?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', config_id: CONFIG_ID, state: t.invite })}`;
+  const igUrl = `https://www.facebook.com/${V}/dialog/oauth?${new URLSearchParams({ client_id: IG_APP_ID || '', redirect_uri: redirectUri(), response_type: 'code', config_id: CONFIG_ID, override_default_response_type: 'true', prompt: 'login', state: t.invite })}`;
   const all = igOk && tgOk && brandOk;
   return page(`Cadastro · ${t.name}`, `
   <h1>Olá, ${esc(t.name)} 👋</h1>
