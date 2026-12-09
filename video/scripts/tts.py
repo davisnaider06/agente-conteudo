@@ -96,7 +96,8 @@ async def speak(text, cfg, out, fallback=True):
         err = str(e)
     if cfg.get("provider") == "fish" and "402" in err and cfg.get("model") != "s2.1-pro-free":
         try:
-            w = await speak_once(text, {**cfg, "model": "s2.1-pro-free"}, out)
+            cfg["model"] = "s2.1-pro-free"  # vale para as próximas cenas também (não tenta o pago de novo)
+            w = await speak_once(text, cfg, out)
             msg = "Fish Audio sem crédito na API (402): usei o modelo grátis s2.1-pro-free"
             if msg not in WARN: WARN.append(msg)
             return w
