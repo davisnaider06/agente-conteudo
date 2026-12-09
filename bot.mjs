@@ -421,7 +421,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const [prov, id] = ctx.match.trim().split(/\s+/);
-    if (!prov) return ctx.reply(`Voz de ${c.name}: ${voiceLabel(voiceFor(c))}\n\n/voz edge | /voz fish [id] | /voz eleven [id]\n/vozes [frase]: compara as vozes\nMande um áudio de 20 a 60s com a legenda /clonar para clonar uma voz (Fish Audio).`);
+    if (!prov) return ctx.reply(`Voz de ${c.name}: ${voiceLabel(voiceFor(c))}\n\n/voz edge | /voz fish [id] | /voz eleven [id]\n/vozes [frase]: compara as vozes\n/clonar: depois mande um áudio de 20 a 60s para clonar uma voz (Fish Audio).`);
     if (!['edge', 'fish', 'eleven'].includes(prov)) return ctx.reply('Use edge, fish ou eleven.');
     const cur = kvGet(`voice:${c.id}`) || {};
     kvSet(`voice:${c.id}`, { provider: prov, voice: id || (cur.provider === prov ? cur.voice : null) });
@@ -435,16 +435,32 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     startVoiceSamples(bot, ctx.chat.id, c, text, only).catch((e) => ctx.reply(`❌ ${e.message}`));
   });
 
-  bot.on(['message:voice', 'message:audio', 'message:document'], async (ctx) => {
-    const c = clientFor(ctx.chat.id, only);
-    if (!c || !isAdmin(ctx.chat.id) || !/\/?clonar/i.test(ctx.message.caption || '')) return;
-    const file = ctx.message.voice || ctx.message.audio || ctx.message.document;
+  // clonar voz: (1) /clonar e depois o áudio, (2) responder a um áudio com /clonar, ou (3) áudio com legenda /clonar
+  const doClone = async (ctx, c, file) => {
     try {
       await ctx.reply('🎙️ Clonando a voz no Fish Audio...');
       const id = await cloneVoice(bot, file.file_id, `${c.name} ${new Date().toISOString().slice(0, 10)}`);
       kvSet(`voice:${c.id}`, { provider: 'fish', voice: id });
       await ctx.reply(`✅ Voz clonada e ativada para ${c.name} (id ${id}).\nTeste com /vozes ou peça um /reel.`);
     } catch (e) { await ctx.reply(`❌ Não consegui clonar: ${e.message}`); }
+  };
+  const awaitingClone = new Map(); // chatId -> expira em
+  bot.command('clonar', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const r = ctx.message.reply_to_message;
+    const file = r && (r.voice || r.audio || r.document);
+    if (file) return doClone(ctx, c, file);
+    awaitingClone.set(ctx.chat.id, Date.now() + 10 * 60e3);
+    ctx.reply(`🎙️ Agora grave ou envie o áudio (20 a 60s, só a voz, sem música) e eu clono para ${c.name}.`);
+  });
+  bot.on(['message:voice', 'message:audio', 'message:document'], async (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const waiting = (awaitingClone.get(ctx.chat.id) ?? 0) > Date.now();
+    if (!waiting && !/\/?clonar/i.test(ctx.message.caption || '')) return;
+    awaitingClone.delete(ctx.chat.id);
+    return doClone(ctx, c, ctx.message.voice || ctx.message.audio || ctx.message.document);
   });
 
   bot.command('desempenho', async (ctx) => {
