@@ -112,7 +112,7 @@ function Captions({ words, brand }) {
       <div style={{
         transform: `scale(${0.85 + s * 0.15}) rotate(${(1 - s) * -3}deg)`, opacity: s, textAlign: 'center',
         fontFamily: f.display, fontWeight: 700, fontSize: 56, lineHeight: 1.12, textTransform: 'uppercase',
-        color: c.light, textShadow: '0 4px 24px rgba(0,0,0,.7)',
+        color: c.light, textShadow: `0 2px 18px ${c.bg}, 0 0 4px ${c.bg}`,
       }}>
         {g.map((w, i) => {
           const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);

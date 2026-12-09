@@ -8,7 +8,7 @@ import path from 'node:path';
 import { makeApi, check } from './pipeline.mjs';
 import { brandDir } from './paths.mjs';
 
-const MODEL = process.env.REEL_MODEL || 'claude-haiku-5-5';
+const MODEL = process.env.REEL_MODEL || 'claude-sonnet-5-5'; // ~US$ 0,03 por roteiro; Haiku sai por menos de 1 centavo mas escreve pior
 
 const Scene = z.object({
   visual: z.enum(['hook', 'stat', 'chat', 'list', 'steps', 'compare', 'cta']),
@@ -47,13 +47,20 @@ tag: rótulo curto em caixa alta opcional (ex.: "O PROBLEMA"), ou null. highligh
 NARRAÇÃO: frases curtas, faladas, naturais. Escreva números por extenso quando ficarem melhores na fala ("dez horas"). Sem emoji, sem hashtags, sem siglas difíceis de ler em voz alta.
 Nada de "No mundo de hoje", "revolucionar", "jornada", "alavancar". Não invente estatística: se não tiver certeza de um número, use exemplo ilustrativo ("imagina...") em vez de dado com fonte falsa.
 
+RETENÇÃO (o que separa um reel bom de um ruim):
+- Gancho: abra com tensão ou curiosidade concreta, nunca com apresentação. Bom: "Seu concorrente responde cliente em 8 segundos. Você leva 3 horas." Ruim: "Hoje vou falar sobre IA no atendimento."
+- Cada cena entrega UMA ideia nova e termina puxando a próxima ("mas tem um detalhe...", "e o segundo erro é pior").
+- Fale com UMA pessoa ("você"), exemplos do dia a dia do público da marca, números concretos.
+- Na penúltima cena, a virada ou o resultado. Na última, o CTA específico.
+- A tela complementa a fala, não repete a frase inteira: heading curto, itens de 2 a 5 palavras.
+
 LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
 
 export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
   const msg = await api.parse({
-    model: MODEL, max_tokens: 8000, output_config: { effort: 'low', format: zodOutputFormat(Reel) },
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Reel) },
     messages: [{ role: 'user', content:
       `${GUIDE}\n\nMARCA:\n${brandJson}\n\n` +
       (previous

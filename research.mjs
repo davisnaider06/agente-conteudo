@@ -8,7 +8,7 @@ import { makeApi, check } from './pipeline.mjs';
 import { brandDir } from './paths.mjs';
 import { recentPerformance, competitorTopPosts } from './instagram.mjs';
 
-const MODEL = process.env.RESEARCH_MODEL || process.env.REEL_MODEL || 'claude-haiku-5-5';
+const MODEL = process.env.RESEARCH_MODEL || 'claude-haiku-5-5';
 
 const Ideas = z.object({
   summary: z.string(),
