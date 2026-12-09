@@ -38,7 +38,7 @@ jobs:
       - name: Dependências
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-color-emoji > /dev/null
-          pip install -q edge-tts==7.4.2
+          pip install -q edge-tts==7.4.2 mutagen==1.47.0
           npm ci --no-audit --no-fund
       - name: Renderizar e enviar
         if: inputs.job_url != ''

@@ -45,6 +45,20 @@ async function getJob() {
 
 try {
   const job = await getJob();
+  if (job.mode === 'voices') {
+    // comparação de vozes: mesma frase em cada provedor, devolve um mp3 por vez
+    const dir = path.join(ROOT, 'out', 'samples');
+    fs.rmSync(dir, { recursive: true, force: true });
+    const jf = path.join(ROOT, 'job.json');
+    fs.writeFileSync(jf, JSON.stringify(job));
+    execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), '--samples', jf, dir], { stdio: 'inherit' });
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      console.log('amostra', f);
+      if (jobUrl) await send(`${jobUrl}&sample=${encodeURIComponent(path.basename(f, '.mp3'))}`, fs.readFileSync(path.join(dir, f)), 'audio/mpeg');
+    }
+    if (jobUrl) await send(`${jobUrl}&done=1`, 'ok', 'text/plain');
+    process.exit(0);
+  }
   fs.rmSync(PUB, { recursive: true, force: true });
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });

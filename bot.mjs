@@ -3,6 +3,8 @@
 import 'dotenv/config';
 import { Bot, InlineKeyboard, InputFile, InputMediaBuilder, webhookCallback } from 'grammy';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +37,8 @@ for (const k of kvKeys('brand:')) {
   fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(kvGet(k), null, 2));
 }
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
-state.reels ??= {}; // reel em andamento por cliente: roteiro -> render -> postagem
+state.reels ??= {};
+state.voiceJobs ??= {}; // comparação de vozes em andamento (token -> chat) // reel em andamento por cliente: roteiro -> render -> postagem
 const save = () => kvSet('state', state);
 const busy = new Set();
 
@@ -232,6 +235,81 @@ async function publishReelFor(bot, chatId, client) {
   }
 }
 
+// ---------- voz da narração ----------
+// Por cliente no kv (voice:<id>) ou padrão do servidor. A chave vai junto no job (fica só no Render, nunca no git).
+function voiceFor(c) {
+  const v = kvGet(`voice:${c.id}`) || {};
+  const provider = v.provider || process.env.TTS_PROVIDER || (process.env.FISH_API_KEY && process.env.FISH_VOICE_ID ? 'fish' : 'edge');
+  if (provider === 'fish') return { provider, key: process.env.FISH_API_KEY, voice: v.voice || process.env.FISH_VOICE_ID || null, model: process.env.FISH_MODEL || 's2.1-pro' };
+  if (provider === 'eleven') return { provider, key: process.env.ELEVEN_API_KEY, voice: v.voice || process.env.ELEVEN_VOICE_ID || null, model: process.env.ELEVEN_MODEL || 'eleven_multilingual_v2' };
+  return { provider: 'edge', voice: v.voice || c.reel_voice || process.env.REEL_VOICE || 'pt-BR-AntonioNeural' };
+}
+const voiceLabel = (v) => `${v.provider}${v.voice ? ` (${v.voice})` : ''}`;
+
+/** Clona uma voz no Fish Audio a partir de um áudio do Telegram (ogg, mp3, m4a...). */
+async function cloneVoice(bot, fileId, name) {
+  if (!process.env.FISH_API_KEY) throw new Error('falta FISH_API_KEY no Render');
+  const f = await bot.api.getFile(fileId);
+  const res = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
+  if (!res.ok) throw new Error(`não consegui baixar o áudio (${res.status})`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voz-'));
+  const src = path.join(dir, 'in'), mp3 = path.join(dir, 'voz.mp3');
+  fs.writeFileSync(src, Buffer.from(await res.arrayBuffer()));
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', src, '-ac', '1', '-ar', '44100', '-b:a', '128k', mp3]);
+  const form = new FormData();
+  form.append('type', 'tts'); form.append('title', name); form.append('train_mode', 'fast'); form.append('visibility', 'private');
+  form.append('voices', new Blob([fs.readFileSync(mp3)], { type: 'audio/mpeg' }), 'voz.mp3');
+  const r = await fetch('https://api.fish.audio/model', { method: 'POST', headers: { authorization: `Bearer ${process.env.FISH_API_KEY}` }, body: form });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j._id) throw new Error(`Fish Audio recusou (${r.status}): ${j.message || JSON.stringify(j).slice(0, 150)}`);
+  return j._id;
+}
+
+async function startVoiceSamples(bot, chatId, c, text, only) {
+  if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
+  const providers = [{ provider: 'edge', label: 'edge-gratis', voice: process.env.REEL_VOICE || 'pt-BR-AntonioNeural' }];
+  const mine = kvGet(`voice:${c.id}`);
+  if (process.env.FISH_API_KEY) {
+    const fv = (mine?.provider === 'fish' && mine.voice) || process.env.FISH_VOICE_ID;
+    providers.push({ provider: 'fish', label: fv ? 'fish-voz-clonada' : 'fish-padrao', key: process.env.FISH_API_KEY, voice: fv || null, model: process.env.FISH_MODEL || 's2.1-pro' });
+  }
+  if (process.env.ELEVEN_API_KEY) {
+    const ev = (mine?.provider === 'eleven' && mine.voice) || process.env.ELEVEN_VOICE_ID;
+    providers.push({ provider: 'eleven', label: 'elevenlabs', key: process.env.ELEVEN_API_KEY, voice: ev || null, model: process.env.ELEVEN_MODEL || 'eleven_multilingual_v2' });
+  }
+  const token = newJobToken();
+  state.voiceJobs[token] = { chatId, only, clientId: c.id, text, providers, startedAt: Date.now() }; save();
+  await dispatchRender(`${PUBLIC_URL}/reel/voices/${token}?t=${token}`);
+  await bot.api.sendMessage(chatId, `🎙️ Gerando a mesma frase em ${providers.length} voz(es): ${providers.map((p) => p.label).join(', ')}. Chega em 1 a 2 minutos.`);
+}
+
+async function handleVoiceJob(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const m = u.pathname.match(/^\/reel\/voices\/([^/]+)$/);
+  if (!m) return false;
+  const job = state.voiceJobs[m[1]];
+  if (!job || u.searchParams.get('t') !== m[1]) { res.statusCode = 404; res.end('job not found'); return true; }
+  if (req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ mode: 'voices', text: job.text, providers: job.providers }));
+    return true;
+  }
+  const chunks = []; let size = 0;
+  for await (const ch of req) { size += ch.length; if (size > 20e6) { res.statusCode = 413; res.end(); return true; } chunks.push(ch); }
+  res.end('ok');
+  const bot = botFor(job.only);
+  if (u.searchParams.get('done') || u.searchParams.get('fail')) {
+    delete state.voiceJobs[m[1]]; save();
+    const msg = u.searchParams.get('fail') ? `❌ Comparação de vozes falhou: ${Buffer.concat(chunks).toString().slice(0, 300)}` : '✅ Pronto. Para usar uma: /voz edge, /voz fish ou /voz eleven';
+    await bot.api.sendMessage(job.chatId, msg).catch(() => {});
+    return true;
+  }
+  const name = u.searchParams.get('sample') || 'voz';
+  await bot.api.sendAudio(job.chatId, new InputFile(Buffer.concat(chunks), `${name}.mp3`), { title: name, performer: 'amostra' }).catch((e) => console.error('sendAudio', e.message));
+  return true;
+}
+
 // rotas chamadas pelo GitHub Actions: GET devolve o roteiro, POST recebe o MP4 (ou o erro com &fail=1)
 async function handleReelJob(req, res) {
   const u = new URL(req.url, 'http://x');
@@ -247,7 +325,7 @@ async function handleReelJob(req, res) {
     res.end(JSON.stringify({
       script: { title: reel.title, scenes: reel.scenes },
       brand: brandForVideo(c.brand),
-      voice: c.reel_voice || process.env.REEL_VOICE || 'pt-BR-AntonioNeural',
+      tts: voiceFor(c),
     }));
     return true;
   }
@@ -290,7 +368,8 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
     `/post [tema]: crio um carrossel (sem tema eu escolho)\n/reel [tema]: crio um reel (roteiro, vídeo e postagem)\n/desempenho: como estão os últimos posts\n` +
     `Ou só me mande um tema em texto.` +
     (isAdmin(ctx.chat.id) ? `\n\nAdmin:\n/clientes: lista marcas\n/cliente <id>: trabalhar em outra marca\n/gastos: quanto já foi gasto da API no mês
-/convidar <nome da empresa>: gera o link de cadastro de um cliente novo` : ''));
+/convidar <nome da empresa>: gera o link de cadastro de um cliente novo
+/voz: voz da narração dos reels (e /vozes para comparar)` : ''));
   });
 
   bot.command('convidar', (ctx) => {
@@ -335,6 +414,37 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
     produceReel(bot, ctx.chat.id, c, { theme: ctx.match.trim() }, only);
+  });
+
+  // /voz -> mostra a voz atual; /voz edge|fish|eleven [id] -> troca; mande um áudio com legenda /clonar para clonar no Fish
+  bot.command('voz', async (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const [prov, id] = ctx.match.trim().split(/\s+/);
+    if (!prov) return ctx.reply(`Voz de ${c.name}: ${voiceLabel(voiceFor(c))}\n\n/voz edge | /voz fish [id] | /voz eleven [id]\n/vozes [frase]: compara as vozes\nMande um áudio de 20 a 60s com a legenda /clonar para clonar uma voz (Fish Audio).`);
+    if (!['edge', 'fish', 'eleven'].includes(prov)) return ctx.reply('Use edge, fish ou eleven.');
+    const cur = kvGet(`voice:${c.id}`) || {};
+    kvSet(`voice:${c.id}`, { provider: prov, voice: id || (cur.provider === prov ? cur.voice : null) });
+    ctx.reply(`🎙️ Voz de ${c.name}: ${voiceLabel(voiceFor(c))}`);
+  });
+
+  bot.command('vozes', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const text = ctx.match.trim() || 'Sua equipe perde dez horas por semana com tarefas repetitivas. Um agente de IA faz isso sozinho, e você só aprova.';
+    startVoiceSamples(bot, ctx.chat.id, c, text, only).catch((e) => ctx.reply(`❌ ${e.message}`));
+  });
+
+  bot.on(['message:voice', 'message:audio', 'message:document'], async (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id) || !/\/?clonar/i.test(ctx.message.caption || '')) return;
+    const file = ctx.message.voice || ctx.message.audio || ctx.message.document;
+    try {
+      await ctx.reply('🎙️ Clonando a voz no Fish Audio...');
+      const id = await cloneVoice(bot, file.file_id, `${c.name} ${new Date().toISOString().slice(0, 10)}`);
+      kvSet(`voice:${c.id}`, { provider: 'fish', voice: id });
+      await ctx.reply(`✅ Voz clonada e ativada para ${c.name} (id ${id}).\nTeste com /vozes ou peça um /reel.`);
+    } catch (e) { await ctx.reply(`❌ Não consegui clonar: ${e.message}`); }
   });
 
   bot.command('desempenho', async (ctx) => {
@@ -470,7 +580,10 @@ const webhooks = new Map(!USE_WEBHOOK ? [] : bots.map(({ bot }, i) => [`/tg/${i}
 http.createServer(async (req, res) => {
   const wh = req.method === 'POST' && webhooks.get((req.url || '').split('?')[0]);
   if (wh) return wh(req, res);
-  try { if ((req.url || '').startsWith('/reel/job/') && await handleReelJob(req, res)) return; }
+  try {
+    if ((req.url || '').startsWith('/reel/job/') && await handleReelJob(req, res)) return;
+    if ((req.url || '').startsWith('/reel/voices/') && await handleVoiceJob(req, res)) return;
+  }
   catch (e) { console.error('reel job', e); if (!res.headersSent) { res.statusCode = 500; return res.end('erro'); } return; }
   // imagens guardadas no banco (o Instagram baixa daqui)
   if (req.method === 'GET' && (req.url || '').startsWith('/f/')) {
