@@ -30,7 +30,11 @@ export async function exchangeCode(code) {
     if (l.access_token) { token = l.access_token; expires = l.expires_in ? Date.now() + l.expires_in * 1000 : Date.now() + 60 * 864e5; }
   }
   // acha a conta do Instagram liberada no login
-  let ig = null;
+  // Login unificado entrega token de usuário do sistema (SUAT): a conta vem em me/assigned_instagram_accounts
+  const assigned = await get('me/assigned_instagram_accounts', { fields: 'id,username', access_token: token });
+  let ig = assigned.data?.[0] ?? null;
+  if (ig?.id) return { token, expires, userId: String(ig.id), username: ig.username };
+  console.error('ig assigned', JSON.stringify(assigned).slice(0, 500));
   const pages = await get('me/accounts', { fields: 'instagram_business_account{id,username}', access_token: token });
   ig = pages.data?.find((p) => p.instagram_business_account)?.instagram_business_account ?? null;
   if (!ig) {
