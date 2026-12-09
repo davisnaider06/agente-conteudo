@@ -318,6 +318,10 @@ async function handleVoiceJob(req, res) {
     await bot.api.sendMessage(job.chatId, msg).catch(() => {});
     return true;
   }
+  if (u.searchParams.get('warn')) {
+    await bot.api.sendMessage(job.chatId, `⚠️ ${Buffer.concat(chunks).toString().slice(0, 600)}`).catch(() => {});
+    return true;
+  }
   const name = u.searchParams.get('sample') || 'voz';
   await bot.api.sendAudio(job.chatId, new InputFile(Buffer.concat(chunks), `${name}.mp3`), { title: name, performer: 'amostra' }).catch((e) => console.error('sendAudio', e.message));
   return true;
@@ -435,6 +439,8 @@ async function handleReelJob(req, res) {
   reel.videoUrl = await uploadBuffer(body, `${c.id}/${reel.id}/reel.mp4`, 'video/mp4');
   reel.status = 'ready'; delete reel.job; save();
   res.end('ok');
+  const warn = u.searchParams.get('warn');
+  if (warn) bot.api.sendMessage(reel.chatId, `⚠️ ${warn}`).catch(() => {});
   sendReelVideo(c, reel, body).catch((e) => console.error('sendReelVideo', e));
   return true;
 }

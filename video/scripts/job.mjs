@@ -52,6 +52,10 @@ try {
     const jf = path.join(ROOT, 'job.json');
     fs.writeFileSync(jf, JSON.stringify(job));
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), '--samples', jf, dir], { stdio: 'inherit' });
+    const wf = path.join(dir, 'warnings.json');
+    const warns = fs.existsSync(wf) ? JSON.parse(fs.readFileSync(wf, 'utf8')) : [];
+    if (wf && fs.existsSync(wf)) fs.rmSync(wf);
+    if (jobUrl && warns.length) await send(`${jobUrl}&warn=1`, warns.join('\n'), 'text/plain');
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
       console.log('amostra', f);
       if (jobUrl) await send(`${jobUrl}&sample=${encodeURIComponent(path.basename(f, '.mp3'))}`, fs.readFileSync(path.join(dir, f)), 'audio/mpeg');
@@ -93,7 +97,9 @@ try {
   });
   const size = fs.statSync(OUT).size;
   console.log(`ok ${OUT} ${(size / 1e6).toFixed(1)} MB`);
-  if (jobUrl) await send(jobUrl, fs.readFileSync(OUT), 'video/mp4');
+  const wf = path.join(PUB, 'warnings.json');
+  const warns = fs.existsSync(wf) ? JSON.parse(fs.readFileSync(wf, 'utf8')) : [];
+  if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
 } catch (e) {
   console.error(e);
   if (jobUrl) await send(`${jobUrl}&fail=1`, String(e.message || e).slice(0, 500), 'text/plain').catch(() => {});

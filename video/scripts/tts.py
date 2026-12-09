@@ -2,12 +2,18 @@
 # Uso: python tts.py job.json public/  -> public/scene-<i>.mp3 e public/words.json
 #      python tts.py --samples job.json outdir/  -> outdir/<provider>.mp3 (comparação de vozes)
 # Provedores (job["tts"]["provider"]): edge (grátis), fish (Fish Audio), eleven (ElevenLabs).
-import asyncio, base64, json, os, re, sys, urllib.request
+import asyncio, base64, json, os, re, sys, urllib.error, urllib.request
+
+WARN = []  # avisos que voltam para o bot (ex.: Fish sem crédito)
 
 def post(url, headers, body, timeout=120):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="ignore")[:200]
+        raise RuntimeError(f"HTTP {e.code}: {detail}") from None
 
 def mp3_duration(path):
     from mutagen.mp3 import MP3
@@ -66,8 +72,9 @@ def eleven(text, cfg, out):
     if cur: words.append({"text": cur, "start": st, "end": last})
     return words
 
-async def speak(text, cfg, out):
+async def speak_once(text, cfg, out):
     p = cfg.get("provider") or "edge"
+    last = None
     for attempt in range(3):
         try:
             if p == "fish": w = fish(text, cfg, out)
@@ -75,9 +82,31 @@ async def speak(text, cfg, out):
             else: w = await edge(text, cfg, out)
             if w: return w
         except Exception as e:
+            last = e
             print(f"tts {p} tentativa {attempt + 1}:", e, file=sys.stderr)
+            if "HTTP 40" in str(e): break  # erro de conta/chave: repetir não adianta
             await asyncio.sleep(2)
-    raise SystemExit(f"TTS ({p}) falhou")
+    raise RuntimeError(f"{p}: {last}")
+
+async def speak(text, cfg, out, fallback=True):
+    """Tenta o provedor configurado; Fish sem crédito (402) tenta o modelo grátis; se tudo falhar, usa Edge."""
+    try:
+        return await speak_once(text, cfg, out)
+    except RuntimeError as e:
+        err = str(e)
+    if cfg.get("provider") == "fish" and "402" in err and cfg.get("model") != "s2.1-pro-free":
+        try:
+            w = await speak_once(text, {**cfg, "model": "s2.1-pro-free"}, out)
+            msg = "Fish Audio sem crédito na API (402): usei o modelo grátis s2.1-pro-free"
+            if msg not in WARN: WARN.append(msg)
+            return w
+        except RuntimeError as e2:
+            err = f"{err} | modelo grátis: {e2}"
+    if not fallback or (cfg.get("provider") or "edge") == "edge":
+        raise SystemExit(f"TTS falhou: {err}")
+    msg = f"voz {cfg.get('provider')} falhou ({err[:160]}), usei a voz grátis"
+    if msg not in WARN: WARN.append(msg)
+    return await speak_once(text, {"provider": "edge"}, out)
 
 async def main():
     samples = sys.argv[1] == "--samples"
@@ -89,10 +118,12 @@ async def main():
         for cfg in job["providers"]:
             name = cfg.get("label") or cfg["provider"]
             try:
-                await speak(job["text"], cfg, os.path.join(outdir, f"{name}.mp3"))
+                await speak(job["text"], cfg, os.path.join(outdir, f"{name}.mp3"), fallback=False)
                 print("amostra ok", name)
             except SystemExit as e:
                 print("amostra falhou", name, e, file=sys.stderr)
+                WARN.append(f"{name}: {e}")
+        json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
         return
     cfg = job.get("tts") or {"provider": "edge", "voice": job.get("voice")}
     res = []
@@ -101,6 +132,7 @@ async def main():
         w = await speak(s["narration"], cfg, f)
         res.append({"audio": f"scene-{i}.mp3", "words": w, "duration": w[-1]["end"] + 0.45})
     json.dump(res, open(os.path.join(outdir, "words.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
     print("tts ok", cfg.get("provider") or "edge", [round(r["duration"], 1) for r in res])
 
 asyncio.run(main())
