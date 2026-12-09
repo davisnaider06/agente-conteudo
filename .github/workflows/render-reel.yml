@@ -11,6 +11,8 @@ on:
       test_job:
         description: (teste) JSON do job; gera o vídeo como artefato sem chamar o bot
         required: false
+permissions:
+  contents: write
 concurrency:
   group: reel-${{ github.run_id }}
 jobs:
@@ -50,8 +52,12 @@ jobs:
         run: |
           printf '%s' "$TEST_JOB" > /tmp/test-job.json
           node scripts/job.mjs --local /tmp/test-job.json
-      - uses: actions/upload-artifact@v4
+      - name: Publicar prévia na branch previews
         if: inputs.job_url == ''
-        with:
-          name: reel
-          path: video/out/reel.mp4
+        working-directory: .
+        run: |
+          cp video/out/reel.mp4 /tmp/reel.mp4
+          git config user.name github-actions && git config user.email actions@github.com
+          git checkout --orphan previews && git rm -rfq . && cp /tmp/reel.mp4 preview.mp4
+          git add preview.mp4 && git commit -qm "preview ${{ github.run_number }}"
+          git push -f origin previews

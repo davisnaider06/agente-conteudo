@@ -47,6 +47,7 @@ try {
   const job = await getJob();
   fs.rmSync(PUB, { recursive: true, force: true });
   fs.mkdirSync(PUB, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(job));
 
@@ -55,7 +56,7 @@ try {
     // teste sem internet: tempos estimados, sem som
     audio = job.script.scenes.map((s) => {
       const ws = s.narration.split(/\s+/); let t = 0.1;
-      const words = ws.map((w) => { const st = t; t += 0.32; return { text: w, start: st, end: t }; });
+      const words = ws.map((w) => { const st = t; t += 0.36; return { text: w, start: st, end: t }; });
       return { audio: null, words, duration: t + 0.45 };
     });
   } else {
