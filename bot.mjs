@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
+import { researchNiche } from './research.mjs';
+import { PLANS, nextSlot, fmtSlot, parseTime } from './schedule.mjs';
 import { generateReelScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -38,7 +40,8 @@ for (const k of kvKeys('brand:')) {
 }
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
 state.reels ??= {};
-state.voiceJobs ??= {}; // comparação de vozes em andamento (token -> chat) // reel em andamento por cliente: roteiro -> render -> postagem
+state.voiceJobs ??= {};
+state.doneSlots ??= {}; // último horário da agenda já resolvido (postado, pulado ou descartado) por cliente // comparação de vozes em andamento (token -> chat) // reel em andamento por cliente: roteiro -> render -> postagem
 const save = () => kvSet('state', state);
 const busy = new Set();
 
@@ -150,7 +153,7 @@ async function produceReel(bot, chatId, client, opts, only) {
     assertCanSpend();
     if (opts.previous) {
       if ((opts.previous.adjusts ?? 0) >= MAX_ADJUSTS) throw new BudgetError(`Esse roteiro já teve ${MAX_ADJUSTS} ajustes. Aprove ou peça outro tema.`);
-    } else if (!isAdmin(chatId)) assertPostsToday(client.id);
+    } else if (!isAdmin(chatId) && !opts.slot) assertPostsToday(client.id);
   } catch (e) {
     if (!(e instanceof BudgetError)) throw e;
     return bot.api.sendMessage(chatId, `🛑 ${e.message}`);
@@ -162,9 +165,10 @@ async function produceReel(bot, chatId, client, opts, only) {
       brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
-    if (!opts.previous && !isAdmin(chatId)) countPost(client.id);
+    if (!opts.previous && !isAdmin(chatId) && !opts.slot) countPost(client.id);
     if (cur?.videoUrl) deleteFiles(`${client.id}/${cur.id}/`).catch(() => {});
-    state.reels[client.id] = { ...reel, chatId, only, status: 'script', adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
+    const slot = opts.slot ?? opts.previous?.slot ?? null, idea = opts.idea ?? opts.previous?.idea ?? null;
+    state.reels[client.id] = { ...reel, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
     save();
     await sendReelScript(bot, chatId, client, state.reels[client.id]);
     if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
@@ -183,7 +187,8 @@ async function sendReelScript(bot, chatId, client, reel) {
   const kb = new InlineKeyboard()
     .text('✅ Aprovar roteiro e gerar vídeo', `rok:${client.id}`).row()
     .text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🔁 Outro tema', `rnew:${client.id}`);
-  const text = scriptText(reel);
+  const head = reel.slot ? `📅 Pauta da agenda para ${fmtSlot(reel.slot)}${reel.idea?.why ? `\nPor quê: ${reel.idea.why}` : ''}\n\n` : '';
+  const text = head + scriptText(reel);
   const parts = text.match(/[\s\S]{1,3900}(\n|$)/g) || [text];
   for (let i = 0; i < parts.length; i++)
     await bot.api.sendMessage(chatId, parts[i], i === parts.length - 1 ? { reply_markup: kb } : {});
@@ -207,9 +212,10 @@ async function startRender(bot, chatId, client) {
 
 async function sendReelVideo(client, reel, buf) {
   const bot = botFor(reel.only);
-  const kb = new InlineKeyboard()
-    .text('📤 Postar no Instagram', `rpub:${client.id}`).row()
-    .text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`);
+  const kb = new InlineKeyboard();
+  if (reel.slot && reel.slot > Date.now()) kb.text(`✅ Postar ${fmtSlot(reel.slot)}`, `rsch:${client.id}`).row().text('📤 Postar agora', `rpub:${client.id}`).row();
+  else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
+  kb.text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`);
   await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
   await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
   if (!isAdmin(reel.chatId)) await notifyAdmins(bot, `🎬 Vídeo do reel de ${client.name} pronto, aguardando o cliente autorizar a postagem.`, reel.chatId);
@@ -218,18 +224,25 @@ async function sendReelVideo(client, reel, buf) {
 async function publishReelFor(bot, chatId, client) {
   const reel = state.reels[client.id];
   const ig = igOf(client);
-  if (!ig.igUserId || !ig.token) return bot.api.sendMessage(chatId, '✅ Aprovado! Mas o Instagram dessa marca ainda não está conectado, então não postei.');
+  if (!ig.igUserId || !ig.token) {
+    if (reel.status === 'scheduled') { reel.status = 'ready'; save(); }
+    return bot.api.sendMessage(chatId, '✅ Aprovado! Mas o Instagram dessa marca ainda não está conectado, então não postei.');
+  }
+  const wasScheduled = reel.status === 'scheduled';
   reel.status = 'publishing'; save();
   await bot.api.sendMessage(chatId, '📤 Postando o reel no Instagram (o Instagram processa o vídeo, leva 1 a 3 minutos)...');
   try {
     const link = await publishReel({ ...ig, videoUrl: reel.videoUrl, caption: reel.captionFull });
+    if (reel.slot) state.doneSlots[client.id] = Math.max(state.doneSlots[client.id] ?? 0, reel.slot);
     delete state.reels[client.id]; save();
     deleteFiles(`${client.id}/${reel.id}/`).catch(() => {});
     await bot.api.sendMessage(chatId, `✅ Reel publicado: ${link}`);
     await notifyAdmins(bot, `✅ Reel de ${client.name} publicado: ${link}`, chatId);
   } catch (e) {
     console.error(e);
-    reel.status = 'ready'; save();
+    reel.fails = (reel.fails ?? 0) + 1; reel.failedAt = Date.now();
+    reel.status = wasScheduled && reel.fails < 3 ? 'scheduled' : 'ready'; // agendado: tenta de novo em ~1h (até 3 vezes)
+    save();
     await bot.api.sendMessage(chatId, `❌ Falha ao postar o reel: ${e.message}\nO vídeo continua salvo, pode tentar de novo no botão.`);
     await notifyAdmins(bot, `❌ Falha ao postar reel (${client.name}): ${e.message}`, chatId);
   }
@@ -310,6 +323,84 @@ async function handleVoiceJob(req, res) {
   return true;
 }
 
+// ---------- agenda por plano ----------
+// kv plan:<id> = { freq: diario|3x|semanal, time: 'HH:MM', active }, research:<id> = pesquisa do nicho, competitors:<id> = [@...]
+const LEAD_H = Number(process.env.AGENDA_LEAD_HOURS ?? 20); // quantas horas antes do horário o roteiro é enviado
+const planOf = (c) => kvGet(`plan:${c.id}`);
+const chatOf = (c) => (c.telegram_chat_ids || [])[0] || ADMINS[0];
+const ownBotOf = (c) => (ownBot.has(c.id) ? c.id : null);
+const preparing = new Set();
+const lastPrep = new Map();
+
+async function ensureResearch(c, force = false) {
+  const r = kvGet(`research:${c.id}`);
+  const fresh = r && Date.now() - r.updatedAt < 7 * 24 * 3600e3 && r.ideas.some((x) => !x.used);
+  if (fresh && !force) return r;
+  const res = await researchNiche({
+    client: { ...c, competitors: kvGet(`competitors:${c.id}`, []) }, ig: igOf(c), log: console.log,
+    onBudgetAlert: () => notifyAdmins(null, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
+  });
+  kvSet(`research:${c.id}`, res);
+  return res;
+}
+
+async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only } = {}) {
+  let idea = null;
+  try {
+    const r = await ensureResearch(c);
+    idea = r.ideas.find((x) => !x.used);
+    if (idea) { idea.used = true; kvSet(`research:${c.id}`, r); }
+  } catch (e) {
+    // sem pesquisa o post não para: o roteiro sai com um tema escolhido pela IA dentro da marca
+    console.error('pesquisa', c.id, e);
+    await notifyAdmins(null, `⚠️ Pesquisa do nicho falhou (${c.name}): ${e.message}. Segui com tema livre.`);
+  }
+  const s = replaceSlot ?? slot;
+  const b = bot ?? botFor(ownBotOf(c));
+  const theme = idea ? `${idea.theme}. Gancho: ${idea.hook}. Formato: ${idea.format}` : '';
+  return produceReel(b, chatId ?? chatOf(c), c, { theme, slot: s, idea }, only ?? ownBotOf(c));
+}
+
+async function agendaTick() {
+  const now = Date.now();
+  for (const c of clients) {
+    const plan = planOf(c);
+    if (!plan?.active || !PLANS[plan.freq]) continue;
+    const reel = state.reels[c.id];
+    const b = botFor(reel?.only ?? ownBotOf(c));
+    try {
+      if (reel && stale(reel)) { reel.status = 'script'; save(); }
+      if (reel?.slot) {
+        if (reel.status === 'scheduled' && now >= reel.slot - 15 * 60e3 && (!reel.failedAt || now - reel.failedAt > 50 * 60e3)) {
+          await publishReelFor(b, reel.scheduledBy || reel.chatId, c);
+        } else if (['script', 'ready'].includes(reel.status) && now > reel.slot + 3 * 3600e3) {
+          state.doneSlots[c.id] = Math.max(state.doneSlots[c.id] ?? 0, reel.slot);
+          if (reel.videoUrl) deleteFiles(`${c.id}/${reel.id}/`).catch(() => {});
+          delete state.reels[c.id]; save();
+          await b.api.sendMessage(reel.chatId, `⏭️ O post de ${fmtSlot(reel.slot)} foi pulado porque não foi aprovado a tempo.`).catch(() => {});
+          await notifyAdmins(b, `⏭️ ${c.name}: post de ${fmtSlot(reel.slot)} pulado (sem aprovação).`, reel.chatId);
+        } else if (['script', 'ready'].includes(reel.status) && now >= reel.slot - 2 * 3600e3 && !reel.reminded) {
+          reel.reminded = true; save();
+          const what = reel.status === 'script' ? 'o roteiro' : 'o vídeo';
+          await b.api.sendMessage(reel.chatId, `⏰ Lembrete: ${what} do post de ${fmtSlot(reel.slot)} está esperando sua aprovação (botões na mensagem acima).`).catch(() => {});
+        }
+        continue;
+      }
+      if (reel || preparing.has(c.id)) continue; // reel manual em andamento: espera terminar
+      if (now - (lastPrep.get(c.id) ?? 0) < 60 * 60e3) continue; // se a preparação falhou, tenta de novo só em 1h
+      const slot = nextSlot(plan, Math.max(now - 60e3, state.doneSlots[c.id] ?? 0));
+      if (!slot || now < slot - LEAD_H * 3600e3) continue;
+      preparing.add(c.id); lastPrep.set(c.id, now);
+      try { await nextIdeaReel(c, { slot }); } finally { preparing.delete(c.id); }
+    } catch (e) {
+      console.error('agenda', c.id, e);
+      await notifyAdmins(null, `❌ Agenda (${c.name}): ${e.message}`);
+    }
+  }
+}
+let lastTick = 0;
+const tickSoon = () => { if (Date.now() - lastTick < 60e3) return; lastTick = Date.now(); agendaTick().catch((e) => console.error('agendaTick', e)); };
+
 // rotas chamadas pelo GitHub Actions: GET devolve o roteiro, POST recebe o MP4 (ou o erro com &fail=1)
 async function handleReelJob(req, res) {
   const u = new URL(req.url, 'http://x');
@@ -369,7 +460,10 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
     `Ou só me mande um tema em texto.` +
     (isAdmin(ctx.chat.id) ? `\n\nAdmin:\n/clientes: lista marcas\n/cliente <id>: trabalhar em outra marca\n/gastos: quanto já foi gasto da API no mês
 /convidar <nome da empresa>: gera o link de cadastro de um cliente novo
-/voz: voz da narração dos reels (e /vozes para comparar)` : ''));
+/voz: voz da narração dos reels (e /vozes para comparar)
+/plano: agenda automática (diario, 3x, semanal)
+/concorrentes, /pesquisa: análise do nicho
+/agendados: o que está programado` : ''));
   });
 
   bot.command('convidar', (ctx) => {
@@ -463,6 +557,59 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     return doClone(ctx, c, ctx.message.voice || ctx.message.audio || ctx.message.document);
   });
 
+  // ---------- agenda ----------
+  bot.command('plano', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const [freq, time] = ctx.match.trim().toLowerCase().split(/\s+/);
+    const cur = planOf(c);
+    if (!freq) return ctx.reply(`Plano de ${c.name}: ${cur?.active ? `${PLANS[cur.freq].label} às ${cur.time}` : 'desligado'}\n\n/plano diario 12:00\n/plano 3x 12:00 (seg, qua, sex)\n/plano semanal 12:00 (terça)\n/plano off\n\nO roteiro chega ${LEAD_H}h antes de cada horário para aprovação.`);
+    if (freq === 'off') { kvSet(`plan:${c.id}`, { ...(cur || {}), active: false }); return ctx.reply(`⏸️ Agenda de ${c.name} desligada.`); }
+    if (!PLANS[freq]) return ctx.reply('Use: diario, 3x ou semanal (ex.: /plano 3x 12:00)');
+    const t = time ? parseTime(time) : (cur?.time || '12:00');
+    if (!t) return ctx.reply('Horário inválido. Ex.: 12:00 ou 18:30');
+    kvSet(`plan:${c.id}`, { freq, time: t, active: true });
+    const next = nextSlot({ freq, time: t }, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
+    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. O roteiro chega ${LEAD_H}h antes para aprovação.`);
+    tickSoon();
+  });
+
+  bot.command('concorrentes', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const list = ctx.match.trim().split(/[\s,]+/).map((x) => x.replace(/^@/, '')).filter(Boolean);
+    if (!list.length) return ctx.reply(`Concorrentes/referências de ${c.name}: ${kvGet(`competitors:${c.id}`, []).map((x) => '@' + x).join(' ') || 'nenhum'}\n\nUse: /concorrentes @conta1 @conta2 (contas profissionais do Instagram, até 5)`);
+    kvSet(`competitors:${c.id}`, list.slice(0, 5));
+    ctx.reply(`✅ Referências salvas: ${list.slice(0, 5).map((x) => '@' + x).join(' ')}. Use /pesquisa para analisar agora.`);
+  });
+
+  bot.command('pesquisa', async (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const st = await ctx.reply('🔎 Analisando o perfil, as referências e o nicho...');
+    try {
+      const r = await ensureResearch(c, true);
+      const ideas = r.ideas.map((x, i) => `${i + 1}. ${x.theme} (${x.format})`).join('\n');
+      await ctx.reply(`📊 ${c.name}\n\n${r.summary}\n\nIdeias na fila:\n${ideas}${r.notes.length ? `\n\nAvisos: ${r.notes.join('; ')}` : ''}\n\n💰 US$ ${r.costUsd.toFixed(3)}`);
+    } catch (e) { await ctx.reply(`❌ Pesquisa falhou: ${e.message}`); }
+    finally { ctx.api.deleteMessage(ctx.chat.id, st.message_id).catch(() => {}); }
+  });
+
+  bot.command('agendados', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c) return;
+    const plan = planOf(c), reel = state.reels[c.id], r = kvGet(`research:${c.id}`);
+    const next = plan?.active ? nextSlot(plan, Math.max(Date.now() - 60e3, state.doneSlots[c.id] ?? 0)) : null;
+    const st = { script: 'roteiro esperando aprovação', rendering: 'gerando vídeo', ready: 'vídeo esperando aprovação', scheduled: 'aprovado, vai postar sozinho', publishing: 'postando' };
+    ctx.reply([
+      `📅 ${c.name}`,
+      `Plano: ${plan?.active ? `${PLANS[plan.freq].label} às ${plan.time}` : 'desligado (/plano)'}`,
+      reel ? `Agora: ${reel.title} → ${st[reel.status] || reel.status}${reel.slot ? ` (${fmtSlot(reel.slot)})` : ''}` : 'Agora: nada em andamento',
+      next && !reel?.slot ? `Próximo horário: ${fmtSlot(next)}` : '',
+      r ? `Ideias na fila: ${r.ideas.filter((x) => !x.used).length} (pesquisa de ${new Date(r.updatedAt).toLocaleDateString('pt-BR')})` : 'Pesquisa do nicho: ainda não feita (/pesquisa)',
+    ].filter(Boolean).join('\n'));
+  });
+
   bot.command('desempenho', async (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return;
@@ -507,14 +654,17 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     }
   });
 
-  bot.callbackQuery(/^(rok|radj|rnew|rpub|rdel):(.+)$/, async (ctx) => {
+  bot.callbackQuery(/^(rok|radj|rnew|rpub|rdel|rsch):(.+)$/, async (ctx) => {
     const [, action, clientId] = ctx.match;
     const c = clientById(clientId);
     const chatId = ctx.chat.id;
     if (!c || (clientFor(chatId, only)?.id !== c.id && !isAdmin(chatId))) return ctx.answerCallbackQuery('Sem permissão.');
     await ctx.answerCallbackQuery();
     const reel = state.reels[c.id];
-    if (action === 'rnew') return produceReel(bot, chatId, c, {}, only);
+    if (action === 'rnew') {
+      if (reel?.slot) return nextIdeaReel(c, { replaceSlot: reel.slot, chatId, bot, only }); // troca a pauta, mantém o horário
+      return produceReel(bot, chatId, c, {}, only);
+    }
     if (!reel) return ctx.reply('Esse reel não existe mais. Peça outro com /reel.');
     if (action === 'radj') {
       if (['rendering', 'publishing'].includes(reel.status) && !stale(reel)) return ctx.reply('⏳ Espere o vídeo atual terminar para pedir ajuste.');
@@ -523,9 +673,10 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     }
     if (action === 'rdel') {
       if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando esse reel.');
+      if (reel.slot) state.doneSlots[c.id] = Math.max(state.doneSlots[c.id] ?? 0, reel.slot);
       delete state.reels[c.id]; save();
       deleteFiles(`${c.id}/${reel.id}/`).catch(() => {});
-      return ctx.reply('🗑️ Reel descartado.');
+      return ctx.reply(reel.slot ? `🗑️ Reel descartado. O horário de ${fmtSlot(reel.slot)} fica sem post.` : '🗑️ Reel descartado.');
     }
     if (action === 'rok') {
       if (stale(reel)) reel.status = 'script';
@@ -533,9 +684,15 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       if (reel.status !== 'script') return ctx.reply('Esse roteiro já virou vídeo. Use os botões da mensagem do vídeo.');
       return startRender(bot, chatId, c);
     }
+    if (action === 'rsch') {
+      if (reel.status !== 'ready') return ctx.reply(reel.status === 'scheduled' ? `Já está agendado para ${fmtSlot(reel.slot)}.` : 'O vídeo ainda não está pronto.');
+      reel.status = 'scheduled'; reel.scheduledBy = chatId; save();
+      await ctx.reply(`📅 Agendado! Posto sozinho ${fmtSlot(reel.slot)} e te mando o link.`);
+      return notifyAdmins(bot, `📅 ${c.name} aprovou o reel para ${fmtSlot(reel.slot)}.`, chatId);
+    }
     if (action === 'rpub') {
       if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando.');
-      if (reel.status !== 'ready') return ctx.reply('O vídeo ainda não está pronto.');
+      if (!['ready', 'scheduled'].includes(reel.status)) return ctx.reply('O vídeo ainda não está pronto.');
       publishReelFor(bot, chatId, c);
     }
   });
@@ -574,6 +731,10 @@ setInterval(() => {
     if (chat) produce(b, chat, c, {});
   }
 }, 5 * 60 * 1000);
+
+// agenda: roda a cada 5 min enquanto o servidor está acordado (o /cron acorda ele de hora em hora)
+setInterval(tickSoon, 5 * 60 * 1000);
+setTimeout(tickSoon, 30e3);
 
 // renova tokens do Instagram (duram 60 dias) uma vez por dia
 setInterval(() => refreshTokens(loadTenants()).then(reloadClients), 24 * 3600 * 1000);
@@ -614,6 +775,7 @@ http.createServer(async (req, res) => {
   const url = decodeURIComponent((req.url || '').split('?')[0]);
   if (url === '/privacidade' || url === '/exclusao-de-dados') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(privacy()); }
   if (url === '/health') return res.end('ok');
+  if (url === '/cron') { tickSoon(); return res.end('ok'); } // despertador (GitHub Actions) acorda o servidor grátis
   const file = path.resolve(OUT, '.' + url.replace(/^\/out/, ''));
   if (!url.startsWith('/out/') || !file.startsWith(OUT + path.sep) || !/\.(png|jpe?g|mp4)$/i.test(file) || !fs.existsSync(file)) {
     res.statusCode = 404; return res.end();
