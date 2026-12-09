@@ -1,0 +1,107 @@
+// Reels: roteiro (Claude, modelo barato) -> aprovação no Telegram -> render no GitHub Actions -> aprovação -> Instagram.
+// O render roda fora do Render grátis (512 MB não aguenta Chromium + vídeo). Ver .github/workflows/render-reel.yml.
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { z } from 'zod';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeApi, check } from './pipeline.mjs';
+import { brandDir } from './paths.mjs';
+
+const MODEL = process.env.REEL_MODEL || 'claude-haiku-5-5';
+
+const Scene = z.object({
+  visual: z.enum(['hook', 'stat', 'chat', 'list', 'steps', 'compare', 'cta']),
+  tag: z.string().nullable(),
+  heading: z.string(),
+  highlight: z.string().nullable(),
+  items: z.array(z.string()),
+  stat: z.string().nullable(),
+  narration: z.string(),
+});
+const Reel = z.object({
+  title: z.string(),
+  scenes: z.array(Scene),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+});
+
+const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segundos) em pt-BR.
+O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
+
+ESTRUTURA: 6 a 8 cenas. Cada cena tem uma narração de 12 a 25 palavras (o total do vídeo deve somar 110 a 150 palavras).
+1ª cena: visual "hook", gancho forte nos 3 primeiros segundos (número, contraste ou promessa concreta). heading de no máximo 8 palavras.
+Meio: alterne visuais. Use pelo menos 3 tipos diferentes entre "stat", "chat", "list", "steps", "compare".
+Última cena: visual "cta", pergunta ou ação específica ("Comente AGENTE"), nunca "siga para mais dicas".
+
+VISUAIS (o que aparece na tela, a narração é falada por cima):
+- hook: heading grande na tela. items = [].
+- stat: stat = o número curto que conta na tela ("73%", "10h", "R$ 2 mil"). heading = o que o número significa (até 8 palavras). items = [fonte curta] ou [].
+- chat: conversa num app de mensagem. heading = nome do contato (ex.: "Agente de vendas"). items = 2 a 4 mensagens curtas alternando cliente/agente, começando pelo cliente, até 10 palavras cada.
+- list: checklist. heading até 6 palavras. items = 3 a 5 itens de até 5 palavras.
+- steps: passo a passo numerado. heading até 6 palavras. items = 3 a 4 passos de até 5 palavras.
+- compare: antes x depois. heading até 7 palavras. items = número PAR: primeira metade "antes", segunda metade "depois", até 5 palavras cada.
+- cta: heading = pergunta/convite (até 9 palavras). items = [texto do botão, ex.: "Comente AGENTE"].
+tag: rótulo curto em caixa alta opcional (ex.: "O PROBLEMA"), ou null. highlight: 1 a 2 palavras do heading para destacar na cor da marca, ou null. stat é null fora de "stat".
+
+NARRAÇÃO: frases curtas, faladas, naturais. Escreva números por extenso quando ficarem melhores na fala ("dez horas"). Sem emoji, sem hashtags, sem siglas difíceis de ler em voz alta.
+Nada de "No mundo de hoje", "revolucionar", "jornada", "alavancar". Não invente estatística: se não tiver certeza de um número, use exemplo ilustrativo ("imagina...") em vez de dado com fonte falsa.
+
+LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
+
+export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
+  const api = makeApi(clientId, onBudgetAlert);
+  const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
+  const msg = await api.parse({
+    model: MODEL, max_tokens: 8000, output_config: { effort: 'low', format: zodOutputFormat(Reel) },
+    messages: [{ role: 'user', content:
+      `${GUIDE}\n\nMARCA:\n${brandJson}\n\n` +
+      (previous
+        ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') }],
+  });
+  check(msg, 'roteiro do reel');
+  if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
+  const r = msg.parsed_output;
+  const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
+  const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
+  return { ...r, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+}
+
+const VIS = { hook: 'abertura', stat: 'número', chat: 'chat', list: 'checklist', steps: 'passo a passo', compare: 'antes x depois', cta: 'chamada final' };
+const words = (r) => r.scenes.reduce((n, s) => n + s.narration.split(/\s+/).length, 0);
+
+/** Texto do roteiro para aprovação no Telegram (sem Markdown, para não quebrar com caracteres especiais). */
+export function scriptText(r) {
+  const secs = Math.round(words(r) / 2.6);
+  const lines = r.scenes.map((s, i) => {
+    const tela = [s.stat, s.heading, ...(s.items || [])].filter(Boolean).join(' | ');
+    return `${i + 1}. [${VIS[s.visual] || s.visual}] ${s.narration}\n   Tela: ${tela}`;
+  });
+  return `🎬 Roteiro do reel: ${r.title}\n(~${secs}s, ${r.scenes.length} cenas)\n\n${lines.join('\n\n')}\n\nLegenda:\n${r.captionFull}`;
+}
+
+/** Dados da marca que o render precisa (logo embutido como data URL). */
+export function brandForVideo(brand) {
+  const dir = brandDir(brand);
+  const b = JSON.parse(fs.readFileSync(path.join(dir, 'brand.json'), 'utf8'));
+  const colors = { bg: '#0B0D12', surface: '#181C24', muted: '#8B95A5', light: '#F8FAFC', accent: '#00C2FF', ...(b.colors || {}) };
+  const fonts = { display: 'Space Grotesk', body: 'DM Sans', mono: 'IBM Plex Mono', ...(b.fonts || {}) };
+  const lf = b.logo?.white && path.join(dir, b.logo.white);
+  const logo = lf && fs.existsSync(lf) ? `data:image/png;base64,${fs.readFileSync(lf).toString('base64')}` : null;
+  return { name: b.name || brand, handle: b.handle || '', colors, fonts, logo };
+}
+
+export const newJobToken = () => crypto.randomBytes(18).toString('base64url');
+
+/** Dispara o workflow do GitHub Actions que renderiza o reel. */
+export async function dispatchRender(jobUrl) {
+  const { GH_TOKEN, GH_REPO = 'davisnaider06/agente-conteudo', GH_REF = 'main' } = process.env;
+  if (!GH_TOKEN) throw new Error('falta GH_TOKEN no servidor (token do GitHub com permissão de Actions)');
+  const res = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/render-reel.yml/dispatches`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${GH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
+    body: JSON.stringify({ ref: GH_REF, inputs: { job_url: jobUrl } }),
+  });
+  if (!res.ok) throw new Error(`GitHub Actions recusou (${res.status}): ${(await res.text()).slice(0, 200)}`);
+}

@@ -16,7 +16,7 @@ const sdk = () => (client ??= new Anthropic(process.env.ANTHROPIC_WORKSPACE_ID
   ? { defaultHeaders: { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } } : {}));
 
 // Toda chamada passa por aqui: checa o orçamento antes e registra o custo real depois.
-function makeApi(clientId, onAlert) {
+export function makeApi(clientId, onAlert) {
   const ctx = { spent: 0 };
   const wrap = (fn) => async (params) => {
     assertCanSpend(ctx.spent);
@@ -43,7 +43,7 @@ const Carousel = z.object({
 });
 const Review = z.object({ approved: z.boolean(), score: z.number(), issues: z.array(z.string()) });
 
-function check(msg, step) {
+export function check(msg, step) {
   if (msg.stop_reason === 'refusal') throw new Error(`${step}: recusado pelo modelo (${msg.stop_details?.category ?? 'sem categoria'})`);
   if (msg.stop_reason === 'max_tokens') throw new Error(`${step}: resposta cortada por max_tokens`);
 }

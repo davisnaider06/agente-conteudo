@@ -7,12 +7,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
-import { publishCarousel, recentPerformance } from './instagram.mjs';
+import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
+import { generateReelScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
 import { OUT, hasBrand as hasBrandFile, brandWriteDir } from './paths.mjs';
-import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic, readFile, deleteFiles } from './kv.mjs';
+import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic, uploadBuffer, readFile, deleteFiles } from './kv.mjs';
 
 const MAX_ADJUSTS = Number(process.env.MAX_ADJUSTS_PER_POST ?? 3);
 
@@ -34,6 +35,7 @@ for (const k of kvKeys('brand:')) {
   fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(kvGet(k), null, 2));
 }
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
+state.reels ??= {}; // reel em andamento por cliente: roteiro -> render -> postagem
 const save = () => kvSet('state', state);
 const busy = new Set();
 
@@ -128,6 +130,146 @@ async function sendDraft(bot, chatId, client, post) {
     bot.api.sendMessage(chatId, `Legenda:\n${post.captionFull}\n\nRevisão interna: ${post.review.score}/10${warn}`, { reply_markup: kb }));
 }
 
+// ---------- reels ----------
+const REEL_WORDS = /\b(reels?|v[íi]deos?)\b/i;
+// render que nunca voltou (Actions caiu): libera depois de 20 min
+const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > 20 * 60e3;
+const botFor = (only) => bots.find((b) => b.only === only)?.bot ?? mainBot;
+
+async function produceReel(bot, chatId, client, opts, only) {
+  const key = `reel:${client.id}`;
+  if (busy.has(key)) return bot.api.sendMessage(chatId, '⏳ Já estou escrevendo um roteiro para essa marca.');
+  if (!hasBrand(client)) return bot.api.sendMessage(chatId, '📝 Falta preencher os dados da marca no link de cadastro antes do primeiro reel.');
+  const cur = state.reels[client.id];
+  if (!opts.previous && cur && ['rendering', 'publishing'].includes(cur.status) && !stale(cur))
+    return bot.api.sendMessage(chatId, '⏳ Ainda estou terminando o reel anterior dessa marca. Espere ele chegar e aprove ou descarte.');
+  try {
+    assertCanSpend();
+    if (opts.previous) {
+      if ((opts.previous.adjusts ?? 0) >= MAX_ADJUSTS) throw new BudgetError(`Esse roteiro já teve ${MAX_ADJUSTS} ajustes. Aprove ou peça outro tema.`);
+    } else if (!isAdmin(chatId)) assertPostsToday(client.id);
+  } catch (e) {
+    if (!(e instanceof BudgetError)) throw e;
+    return bot.api.sendMessage(chatId, `🛑 ${e.message}`);
+  }
+  busy.add(key);
+  const status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
+  try {
+    const reel = await generateReelScript({
+      brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback,
+      onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
+    });
+    if (!opts.previous && !isAdmin(chatId)) countPost(client.id);
+    if (cur?.videoUrl) deleteFiles(`${client.id}/${cur.id}/`).catch(() => {});
+    state.reels[client.id] = { ...reel, chatId, only, status: 'script', adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
+    save();
+    await sendReelScript(bot, chatId, client, state.reels[client.id]);
+    if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
+    else await notifyAdmins(bot, `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
+  } catch (e) {
+    console.error(e);
+    await bot.api.sendMessage(chatId, e instanceof BudgetError ? `🛑 ${e.message}` : `❌ Erro no roteiro: ${e.message}`);
+    await notifyAdmins(bot, `❌ Erro no roteiro de reel (${client.name}): ${e.message}`, chatId);
+  } finally {
+    busy.delete(key);
+    bot.api.deleteMessage(chatId, status.message_id).catch(() => {});
+  }
+}
+
+async function sendReelScript(bot, chatId, client, reel) {
+  const kb = new InlineKeyboard()
+    .text('✅ Aprovar roteiro e gerar vídeo', `rok:${client.id}`).row()
+    .text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🔁 Outro tema', `rnew:${client.id}`);
+  const text = scriptText(reel);
+  const parts = text.match(/[\s\S]{1,3900}(\n|$)/g) || [text];
+  for (let i = 0; i < parts.length; i++)
+    await bot.api.sendMessage(chatId, parts[i], i === parts.length - 1 ? { reply_markup: kb } : {});
+}
+
+async function startRender(bot, chatId, client) {
+  const reel = state.reels[client.id];
+  if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
+  reel.job = { token: newJobToken(), startedAt: Date.now() };
+  reel.status = 'rendering'; reel.chatId = chatId; save();
+  const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
+  try {
+    await dispatchRender(jobUrl);
+    await bot.api.sendMessage(chatId, '🎬 Roteiro aprovado! Gerando narração e vídeo. Leva uns 4 a 7 minutos, te mando aqui quando ficar pronto.');
+  } catch (e) {
+    reel.status = 'script'; save();
+    await bot.api.sendMessage(chatId, `❌ Não consegui iniciar o vídeo: ${e.message}`);
+    await notifyAdmins(bot, `❌ Render do reel (${client.name}): ${e.message}`, chatId);
+  }
+}
+
+async function sendReelVideo(client, reel, buf) {
+  const bot = botFor(reel.only);
+  const kb = new InlineKeyboard()
+    .text('📤 Postar no Instagram', `rpub:${client.id}`).row()
+    .text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`);
+  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
+  await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
+  if (!isAdmin(reel.chatId)) await notifyAdmins(bot, `🎬 Vídeo do reel de ${client.name} pronto, aguardando o cliente autorizar a postagem.`, reel.chatId);
+}
+
+async function publishReelFor(bot, chatId, client) {
+  const reel = state.reels[client.id];
+  const ig = igOf(client);
+  if (!ig.igUserId || !ig.token) return bot.api.sendMessage(chatId, '✅ Aprovado! Mas o Instagram dessa marca ainda não está conectado, então não postei.');
+  reel.status = 'publishing'; save();
+  await bot.api.sendMessage(chatId, '📤 Postando o reel no Instagram (o Instagram processa o vídeo, leva 1 a 3 minutos)...');
+  try {
+    const link = await publishReel({ ...ig, videoUrl: reel.videoUrl, caption: reel.captionFull });
+    delete state.reels[client.id]; save();
+    deleteFiles(`${client.id}/${reel.id}/`).catch(() => {});
+    await bot.api.sendMessage(chatId, `✅ Reel publicado: ${link}`);
+    await notifyAdmins(bot, `✅ Reel de ${client.name} publicado: ${link}`, chatId);
+  } catch (e) {
+    console.error(e);
+    reel.status = 'ready'; save();
+    await bot.api.sendMessage(chatId, `❌ Falha ao postar o reel: ${e.message}\nO vídeo continua salvo, pode tentar de novo no botão.`);
+    await notifyAdmins(bot, `❌ Falha ao postar reel (${client.name}): ${e.message}`, chatId);
+  }
+}
+
+// rotas chamadas pelo GitHub Actions: GET devolve o roteiro, POST recebe o MP4 (ou o erro com &fail=1)
+async function handleReelJob(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const m = u.pathname.match(/^\/reel\/job\/([^/]+)$/);
+  if (!m) return false;
+  const c = clientById(decodeURIComponent(m[1]));
+  const reel = c && state.reels[c.id];
+  if (!reel?.job || u.searchParams.get('t') !== reel.job.token || reel.status !== 'rendering') {
+    res.statusCode = 404; res.end('job not found'); return true;
+  }
+  if (req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      script: { title: reel.title, scenes: reel.scenes },
+      brand: brandForVideo(c.brand),
+      voice: c.reel_voice || process.env.REEL_VOICE || 'pt-BR-AntonioNeural',
+    }));
+    return true;
+  }
+  if (req.method !== 'POST') { res.statusCode = 405; res.end(); return true; }
+  const chunks = []; let size = 0;
+  for await (const ch of req) { size += ch.length; if (size > 80e6) { res.statusCode = 413; res.end(); return true; } chunks.push(ch); }
+  const body = Buffer.concat(chunks);
+  const bot = botFor(reel.only);
+  if (u.searchParams.get('fail')) {
+    reel.status = 'script'; save();
+    res.end('ok');
+    await bot.api.sendMessage(reel.chatId, `❌ O vídeo falhou: ${body.toString().slice(0, 300)}\nPode aprovar o roteiro de novo para tentar outra vez.`).catch(() => {});
+    await notifyAdmins(bot, `❌ Render do reel falhou (${c.name}): ${body.toString().slice(0, 300)}`, reel.chatId);
+    return true;
+  }
+  reel.videoUrl = await uploadBuffer(body, `${c.id}/${reel.id}/reel.mp4`, 'video/mp4');
+  reel.status = 'ready'; delete reel.job; save();
+  res.end('ok');
+  sendReelVideo(c, reel, body).catch((e) => console.error('sendReelVideo', e));
+  return true;
+}
+
 function setupBot(bot, only) {
   // ---------- comandos ----------
   bot.command('start', async (ctx) => {
@@ -145,7 +287,7 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
     }
     return ctx.reply(
     `Olá! Sou o agente de conteúdo.\nSeu chat id: ${ctx.chat.id}\n\n` +
-    `/post [tema]: crio um carrossel (sem tema eu escolho)\n/desempenho: como estão os últimos posts\n` +
+    `/post [tema]: crio um carrossel (sem tema eu escolho)\n/reel [tema]: crio um reel (roteiro, vídeo e postagem)\n/desempenho: como estão os últimos posts\n` +
     `Ou só me mande um tema em texto.` +
     (isAdmin(ctx.chat.id) ? `\n\nAdmin:\n/clientes: lista marcas\n/cliente <id>: trabalhar em outra marca\n/gastos: quanto já foi gasto da API no mês
 /convidar <nome da empresa>: gera o link de cadastro de um cliente novo` : ''));
@@ -187,6 +329,12 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
     produce(bot, ctx.chat.id, c, { theme: ctx.match.trim() });
+  });
+
+  bot.command('reel', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    produceReel(bot, ctx.chat.id, c, { theme: ctx.match.trim() }, only);
   });
 
   bot.command('desempenho', async (ctx) => {
@@ -233,15 +381,54 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     }
   });
 
+  bot.callbackQuery(/^(rok|radj|rnew|rpub|rdel):(.+)$/, async (ctx) => {
+    const [, action, clientId] = ctx.match;
+    const c = clientById(clientId);
+    const chatId = ctx.chat.id;
+    if (!c || (clientFor(chatId, only)?.id !== c.id && !isAdmin(chatId))) return ctx.answerCallbackQuery('Sem permissão.');
+    await ctx.answerCallbackQuery();
+    const reel = state.reels[c.id];
+    if (action === 'rnew') return produceReel(bot, chatId, c, {}, only);
+    if (!reel) return ctx.reply('Esse reel não existe mais. Peça outro com /reel.');
+    if (action === 'radj') {
+      if (['rendering', 'publishing'].includes(reel.status) && !stale(reel)) return ctx.reply('⏳ Espere o vídeo atual terminar para pedir ajuste.');
+      reel.awaitingFeedback = chatId; save();
+      return ctx.reply('Me diga o que mudar no roteiro (ex.: "gancho mais direto", "tira a cena 4", "fala de preço").');
+    }
+    if (action === 'rdel') {
+      if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando esse reel.');
+      delete state.reels[c.id]; save();
+      deleteFiles(`${c.id}/${reel.id}/`).catch(() => {});
+      return ctx.reply('🗑️ Reel descartado.');
+    }
+    if (action === 'rok') {
+      if (stale(reel)) reel.status = 'script';
+      if (reel.status === 'rendering') return ctx.reply('⏳ O vídeo já está sendo gerado.');
+      if (reel.status !== 'script') return ctx.reply('Esse roteiro já virou vídeo. Use os botões da mensagem do vídeo.');
+      return startRender(bot, chatId, c);
+    }
+    if (action === 'rpub') {
+      if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando.');
+      if (reel.status !== 'ready') return ctx.reply('O vídeo ainda não está pronto.');
+      publishReelFor(bot, chatId, c);
+    }
+  });
+
   // ---------- texto livre: ajuste ou novo tema ----------
   bot.on('message:text', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    const reel = state.reels[c.id];
+    if (reel?.awaitingFeedback === ctx.chat.id) {
+      delete reel.awaitingFeedback; save();
+      return produceReel(bot, ctx.chat.id, c, { previous: reel, feedback: ctx.message.text }, only);
+    }
     const draft = state.drafts[c.id];
     if (draft?.awaitingFeedback === ctx.chat.id) {
       delete draft.awaitingFeedback; save();
       return produce(bot, ctx.chat.id, c, { previous: draft, feedback: ctx.message.text });
     }
+    if (REEL_WORDS.test(ctx.message.text)) return produceReel(bot, ctx.chat.id, c, { theme: ctx.message.text }, only);
     produce(bot, ctx.chat.id, c, { theme: ctx.message.text });
   });
 
@@ -283,11 +470,13 @@ const webhooks = new Map(!USE_WEBHOOK ? [] : bots.map(({ bot }, i) => [`/tg/${i}
 http.createServer(async (req, res) => {
   const wh = req.method === 'POST' && webhooks.get((req.url || '').split('?')[0]);
   if (wh) return wh(req, res);
+  try { if ((req.url || '').startsWith('/reel/job/') && await handleReelJob(req, res)) return; }
+  catch (e) { console.error('reel job', e); if (!res.headersSent) { res.statusCode = 500; return res.end('erro'); } return; }
   // imagens guardadas no banco (o Instagram baixa daqui)
   if (req.method === 'GET' && (req.url || '').startsWith('/f/')) {
     const f = await readFile(decodeURIComponent(req.url.slice(3).split('?')[0])).catch(() => null);
     if (!f) { res.statusCode = 404; return res.end(); }
-    res.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': 'public, max-age=86400' });
+    res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': f.data.length, 'Cache-Control': 'public, max-age=86400' });
     return res.end(f.data);
   }
   try {

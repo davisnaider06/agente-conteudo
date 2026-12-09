@@ -16,8 +16,8 @@ async function call(method, path, params) {
   return json;
 }
 
-async function waitReady(id, token) {
-  for (let i = 0; i < 30; i++) {
+async function waitReady(id, token, tries = 30) {
+  for (let i = 0; i < tries; i++) {
     const { status_code } = await call('GET', id, { fields: 'status_code', access_token: token });
     if (status_code === 'FINISHED') return;
     if (status_code === 'ERROR' || status_code === 'EXPIRED') throw new Error(`Instagram: container ${id} ${status_code}`);
@@ -45,8 +45,8 @@ export async function publishCarousel({ igUserId, token, imageUrls, caption }) {
 
 /** Publica reel a partir de uma URL pública de vídeo .mp4 */
 export async function publishReel({ igUserId, token, videoUrl, caption }) {
-  const { id } = await call('POST', `${igUserId}/media`, { media_type: 'REELS', video_url: videoUrl, caption, access_token: token });
-  await waitReady(id, token);
+  const { id } = await call('POST', `${igUserId}/media`, { media_type: 'REELS', video_url: videoUrl, caption, share_to_feed: 'true', access_token: token });
+  await waitReady(id, token, 75); // vídeo demora mais para processar (até ~5 min)
   const { id: mediaId } = await call('POST', `${igUserId}/media_publish`, { creation_id: id, access_token: token });
   const { permalink } = await call('GET', mediaId, { fields: 'permalink', access_token: token });
   return permalink;

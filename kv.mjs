@@ -63,6 +63,22 @@ export async function uploadPublic(localFile, remotePath) {
   return `${PUBLIC_URL}/f/${remotePath}`;
 }
 
+/** Guarda um conteúdo em memória (ex.: MP4 recebido do render) e devolve a URL pública. Sem banco, grava em OUT. */
+export async function uploadBuffer(buf, remotePath, type) {
+  if (!remote) {
+    const { OUT } = await import('./paths.mjs');
+    const f = path.join(OUT, remotePath);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, buf);
+    return `${PUBLIC_URL}/out/${remotePath}`;
+  }
+  await pool.query(
+    'insert into files (path, type, data) values ($1, $2, $3) on conflict (path) do update set type = excluded.type, data = excluded.data',
+    [remotePath, type, buf],
+  );
+  return `${PUBLIC_URL}/f/${remotePath}`;
+}
+
 /** Lê um arquivo do banco (para a rota /f/). */
 export async function readFile(remotePath) {
   if (!remote) return null;
