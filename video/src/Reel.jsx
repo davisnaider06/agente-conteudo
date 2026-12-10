@@ -489,7 +489,7 @@ function Music({ src, audio, starts, fps }) {
       if (t >= w.start && t <= w.end) { dist = 0; break; }
       dist = Math.min(dist, Math.abs(t - w.start), Math.abs(t - w.end));
     }
-    return 0.09 + 0.09 * Math.min(1, Math.max(0, (dist - 0.12) / 0.35));
+    return 0.1 + 0.1 * Math.min(1, Math.max(0, (dist - 0.12) / 0.35));
   };
   return <Audio src={staticFile(src)} volume={vol} />;
 }
