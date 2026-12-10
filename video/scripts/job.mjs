@@ -110,7 +110,8 @@ try {
       job.script.mascotRefs = imgs.map((f, k) => {
         const src = path.join(d3, f), out = path.join(PUB, `mascot3d-${k}.jpg`);
         try {
-          execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', 'scale=600:-2,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0xEDE6DA', '-q:v', '3', out]);
+          // sem faixa lisa em volta (a IA copiava a faixa e o vídeo saía "quadro dentro do quadro"): a foto vai inteira; o 9:16 vem do aspect_ratio
+          execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-q:v', '3', out]);
           return `data:image/jpeg;base64,${fs.readFileSync(out).toString('base64')}`;
         } catch { return `data:image/${/png$/i.test(f) ? 'png' : 'jpeg'};base64,${fs.readFileSync(src).toString('base64')}`; }
       });

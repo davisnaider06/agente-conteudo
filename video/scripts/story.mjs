@@ -5,6 +5,17 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 // ---------- garantir vertical 9:16 nativo (nada de faixa preta/borrada) ----------
+/** A imagem veio como "quadro dentro do quadro" (faixas lisas em cima e embaixo, ex.: copiou o fundo da referência)? */
+function boxed(file) {
+  try {
+    const W = 36, H = 64;
+    const buf = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-vf', `scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+    const flat = (y) => { const row = [...buf.subarray(y * W, y * W + W)]; const m = row.reduce((a, b) => a + b, 0) / W; return Math.sqrt(row.reduce((a, b) => a + (b - m) ** 2, 0) / W) < 6; };
+    let top = 0; while (top < H / 2 && flat(top)) top++;
+    let bot = 0; while (bot < H / 2 && flat(H - 1 - bot)) bot++;
+    return top + bot >= H * 0.15 && top >= 3 && bot >= 3;
+  } catch { return false; }
+}
 function dims(file) {
   try {
     const o = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]).toString().trim();
@@ -242,7 +253,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   // trava de identidade: a 1ª cena sai das fotos; as outras recebem as fotos + a 1ª cena pronta (o mesmo boneco já renderizado no set)
   let anchor = null;
   const sceneImg = async (sh, i) => {
-    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is the SAME physical toy as in the reference photo: a rigid orange plastic toy with a box body wider than tall (about 1.4 to 1), two small black vertical rectangle eyes, two square block arms on the sides and four short square legs (${script.mascot}). Copy its exact proportions and eyes${anchor ? '; it must look identical to the mascot in the second reference image' : ''}. Pose: ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
+    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is the SAME physical toy as in the reference photo: a rigid orange plastic toy with a box body wider than tall (about 1.4 to 1), two small black vertical rectangle eyes, two square block arms on the sides and four short square legs (${script.mascot}). Copy its exact proportions and eyes${anchor ? '; it must look identical to the mascot in the second reference image' : ''}. Pose: ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} FULL-BLEED vertical 3D scene that fills the whole 9:16 frame edge to edge: no borders, no frame, no picture-in-picture, no plain background band. Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
     const file = path.join(dir, `s${i}.jpg`);
     for (let t = 0; t < 2; t++) {
       const base = script.mascotRefs?.length ? script.mascotRefs.slice(0, 1) : origRef ? [refUrl, origRef] : [refUrl];
@@ -251,8 +262,8 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
       if (!url) throw new Error('sem imagem');
       await download(url, file);
       const d = dims(file);
-      if (isVertical(d)) return url;
-      console.error(`cena ${i + 1}: imagem veio ${d?.w}x${d?.h}${t ? ', cortando para 9:16' : ', pedindo de novo'}`);
+      if (isVertical(d) && (t || !boxed(file))) return url;
+      console.error(`cena ${i + 1}: imagem veio ${d?.w}x${d?.h}${boxed(file) ? ' com faixas (quadro dentro do quadro)' : ''}${t ? ', cortando para 9:16' : ', pedindo de novo'}`);
     }
     coverVertical(file);
     return dataUri(file); // o Veo recebe a versão já vertical
