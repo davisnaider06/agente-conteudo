@@ -535,7 +535,7 @@ async function handleReelJob(req, res) {
       script: reel.kind === 'historia'
         ? { kind: 'historia', molde: reel.molde || '', title: reel.title, characters: reel.characters, shots: reel.shots, minSeconds: 0 }
         : reel.kind === 'mascote'
-        ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, render3d: process.env.MASCOT_3D !== 'off', mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
+        ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, render3d: process.env.MASCOT_3D === 'on', mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
       brand: { ...brandForVideo(c.brand), style: reel.style === 'tech' ? 'tech' : 'creme', look: null }, // motion: sempre creme (aprovado); tech só se o reel pedir; sem paleta aleatória
       clientId: c.id,

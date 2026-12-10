@@ -75,7 +75,7 @@ async function researchFacts(api, brandJson, theme) {
       `Você pesquisa fatos para um roteiro de reel de Instagram desta marca:\n${brandJson}\n\n` +
       (theme ? `TEMA: "${theme}"` : 'Escolha UM tema atual e forte no nicho da marca e diga qual é na primeira linha.') +
       `\n\nO público NÃO é técnico (donos de negócio, criadores, social medias): busque fatos de resultado e casos reais (perfis que cresceram, tempo economizado, como a IA está sendo usada em conteúdo e vendas), nada de repositórios ou código. Pesquise na web (no máximo 3 buscas) e entregue SÓ uma lista de 6 a 12 fatos curtos e verificados, cada um com: nome real (ferramenta, repo, empresa, pessoa), ` +
-      `número concreto (preço, estrelas, %, tempo, data) e, quando houver, um passo prático. Termine com 1 linha "ÂNGULO:" sugerindo o gancho mais forte. Nada inventado; pt-BR.` }];
+      `número concreto (preço, estrelas, %, tempo, data) e, quando houver, um passo prático. PRIORIZE casos e números do BRASIL, com valores em R$ (o público é brasileiro); caso estrangeiro só se for muito famoso, e converta o valor para R$. Termine com 1 linha "ÂNGULO:" sugerindo o gancho mais forte. Nada inventado; pt-BR.` }];
     let msg;
     for (let i = 0; i < 4; i++) {
       msg = await api.create({
@@ -319,7 +319,7 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
 
 // ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
 const Overlay = z.object({
-  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos', 'notificacao', 'conversa', 'recibo', 'ranking']),
+  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos', 'notificacao', 'conversa', 'recibo', 'ranking', 'placa', 'selo', 'checklist', 'medidor']),
   cue: z.string(),
   value: z.string(),
   items: z.array(z.string()),
@@ -391,10 +391,14 @@ CAMPOS DE CADA CENA:
   - notificacao: notificações caindo na tela, value = nome do app/remetente, items = 2 a 4 textos curtos de notificação (ex.: ["Pix recebido: R$ 1.250", "3 novos pedidos"])
   - conversa: conversa de mensagens, value = nome do contato, items = 2 a 5 mensagens alternando (a 1ª é do outro, a 2ª é "eu"), até 10 palavras cada
   - recibo: recibo/fatura imprimindo, value = total (ex.: "R$ 0,00"), items = 3 a 6 linhas "item|valor" (ex.: ["Netflix|R$ 55","Spotify|R$ 23"])
+  - placa: placa 3D grande com a palavra-chave da fala, value = 1 a 2 palavras em CAIXA ALTA (ex.: "ROTEIRO", "30 SEGUNDOS"), items = []. É o coringa: use quando nenhum outro objeto ilustra a frase.
+  - selo: selo redondo carimbado, value = 1 palavra curta (ex.: "OFICIAL", "GRÁTIS", "APROVADO")
+  - checklist: quadro com itens sendo marcados, items = 2 a 4 itens curtos (ex.: ["ROTEIRO","VOZ","EDIÇÃO"])
+  - medidor: medidor que enche ou esvazia, value = número de 0 a 100 (ex.: "15"), items = [rótulo curto, ex.: "CUSTO"]
   - ranking: a posição do item no molde ranking: value = "5" (ou 4, 3, 2, 1), items = [nome do item, prova social curta ou ""]
   - nenhum: value "" e items []
   cue: UMA palavra exata da narração da cena em que o elemento deve aparecer (ex.: o número ou o nome falado); "" para aparecer no começo.
-  Use overlay em 3 a 5 cenas no máximo (só onde um número, uma tela ou uma lista ajuda a entender), as outras com "nenhum": a cena 3D é a estrela, tela poluída de caixinhas deixa o vídeo amador. No molde ranking os overlays "ranking" de cada item não contam nesse limite. O último é sempre cta.
+  Como nas referências, TODA cena tem UM objeto que ilustra a frase (nunca o mascote sozinho parado): escolha o overlay que MOSTRA a palavra principal da narração e varie os tipos entre cenas (placa é o coringa). O cue é a palavra em que o objeto entra. "nenhum" só em no máximo 1 cena. O último é sempre cta.
 
 MASCOTE (mascot): o boneco é FIXO (um bonequinho laranja de blocos impresso em 3D, olhinhos pretos, bracinhos e quatro perninhas quadradas); nos image_prompt chame só de "the mascot" e não descreva a aparência.
 {{MASCOT}}

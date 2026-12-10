@@ -37,7 +37,7 @@ const planks = () => canvasTex(512, 512, (g, w, h) => {
 }, [2, 3]);
 
 // ---------- o boneco ----------
-function Mascot({ pose, t, blink }) {
+function Mascot({ pose, t, blink, point }) {
   const geo = useMemo(() => ({
     body: new RoundedBoxGeometry(1.4, 1.0, 0.95, 3, 0.05),
     arm: new RoundedBoxGeometry(0.26, 0.34, 0.42, 2, 0.03),
@@ -60,7 +60,7 @@ function Mascot({ pose, t, blink }) {
       ))}
       {/* braços em degrau dos dois lados */}
       {[-1, 1].map((s) => (
-        <group key={s} position={[s * 0.78, 0.82, 0]} rotation={[0, 0, s * -armRot]}>
+        <group key={s} position={[s * 0.78, 0.82, 0]} rotation={[0, 0, point && s === 1 ? 1.25 + Math.sin(t * 8) * 0.08 : s * -armRot]}>
           <mesh geometry={geo.arm} material={mat} castShadow />
           <mesh geometry={geo.armTip} material={mat} position={[s * 0.17, 0.12, 0]} castShadow />
         </group>
@@ -191,7 +191,76 @@ function Layers3D({ items, local, len, fps }) {
     </group>
   );
 }
-export const PROPS_3D = ['contador', 'celular', 'camadas', 'ranking'];
+
+// placa grande com a palavra (coringa: toda frase ganha um objeto)
+function fitText(g, txt, maxW, start, min = 28) { let fs = start; g.font = `bold ${fs}px ${FONT}`; while (fs > min && g.measureText(txt).width > maxW) { fs -= 4; g.font = `bold ${fs}px ${FONT}`; } return fs; }
+function Placa3D({ value }) {
+  const txt = String(value || '').toUpperCase().slice(0, 22);
+  const tex = useTex(768, 256, txt, (g, w, h) => {
+    g.fillStyle = '#ffd21f'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#111'; g.lineWidth = 14; g.strokeRect(10, 10, w - 20, h - 20);
+    g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, txt, w - 80, 120); g.fillText(txt, w / 2, h / 2 + 4);
+  });
+  return (
+    <group>
+      <mesh castShadow><boxGeometry args={[2.4, 0.8, 0.12]} /><meshStandardMaterial color="#e3b812" /></mesh>
+      <mesh position={[0, 0, 0.065]}><planeGeometry args={[2.4, 0.8]} /><meshStandardMaterial map={tex} roughness={0.55} /></mesh>
+      {[-0.9, 0.9].map((x) => <mesh key={x} position={[x, 0.75, 0]}><cylinderGeometry args={[0.012, 0.012, 0.7, 6]} /><meshStandardMaterial color="#222" /></mesh>)}
+    </group>
+  );
+}
+function Selo3D({ value, local }) {
+  const txt = String(value || 'OK').toUpperCase().slice(0, 12);
+  const tex = useTex(512, 512, txt, (g, w, h) => {
+    g.fillStyle = '#21b65a'; g.beginPath(); g.arc(w / 2, h / 2, 250, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 14; g.beginPath(); g.arc(w / 2, h / 2, 215, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#fff'; g.lineWidth = 38; g.lineCap = 'round'; g.beginPath(); g.moveTo(170, 200); g.lineTo(235, 260); g.lineTo(345, 150); g.stroke();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, txt, 340, 84); g.fillText(txt, w / 2, 350);
+  });
+  const stamp = interpolate(local, [0, 6, 10], [1.6, 0.92, 1], clamp);
+  return (
+    <group scale={stamp} rotation={[0, 0, -0.18]}>
+      <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[1.0, 1.0, 0.12, 48]} /><meshStandardMaterial color="#1a9a4b" /></mesh>
+      <mesh position={[0, 0, 0.065]}><circleGeometry args={[1.0, 48]} /><meshStandardMaterial map={tex} roughness={0.5} /></mesh>
+    </group>
+  );
+}
+function Checklist3D({ items, local, len }) {
+  const list = items.slice(0, 4);
+  const tex = useTex(512, 640, `${list.join('|')}#${Math.floor(local / 3)}`, (g, w, h) => {
+    g.fillStyle = '#f4efe4'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#d8333a'; g.fillRect(0, 0, w, 26);
+    list.forEach((it, k) => {
+      const y = 90 + k * 140, on = local >= Math.round(((k + 0.5) / list.length) * len * 0.75);
+      g.strokeStyle = '#111'; g.lineWidth = 8; g.strokeRect(36, y, 80, 80);
+      if (on) { g.strokeStyle = '#21b65a'; g.lineWidth = 18; g.lineCap = 'round'; g.beginPath(); g.moveTo(50, y + 40); g.lineTo(72, y + 64); g.lineTo(112, y + 12); g.stroke(); }
+      g.fillStyle = '#111'; g.textAlign = 'left'; g.textBaseline = 'middle'; fitText(g, it.toUpperCase(), 340, 58); g.fillText(it.toUpperCase(), 140, y + 42);
+    });
+  });
+  return (
+    <group>
+      <mesh castShadow><boxGeometry args={[1.9, 2.4, 0.1]} /><meshStandardMaterial color="#5a3b24" /></mesh>
+      <mesh position={[0, 0, 0.055]}><planeGeometry args={[1.75, 2.2]} /><meshStandardMaterial map={tex} roughness={0.7} /></mesh>
+    </group>
+  );
+}
+function Medidor3D({ value, label, local }) {
+  const v = Math.max(0, Math.min(100, Number(String(value).replace(/[^\d.]/g, '')) || 50)) / 100;
+  const f = interpolate(local, [4, 34], [0.02, v], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const tex = useTex(512, 128, label || '', (g, w, h) => { g.fillStyle = '#111'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; const t = String(label || 'NÍVEL').toUpperCase(); fitText(g, t, w - 40, 70); g.fillText(t, w / 2, h / 2 + 2); });
+  const col = v < 0.35 ? '#2cff8f' : v > 0.7 ? '#ff4b3e' : '#ffd21f';
+  return (
+    <group>
+      <mesh><cylinderGeometry args={[0.42, 0.42, 2.2, 32, 1, true]} /><meshStandardMaterial color="#9fe9ff" transparent opacity={0.25} side={THREE.DoubleSide} /></mesh>
+      <mesh position={[0, -1.1 + f * 1.1, 0]}><cylinderGeometry args={[0.36, 0.36, Math.max(0.02, f * 2.2), 32]} /><meshStandardMaterial color={col} emissive={col} emissiveIntensity={0.6} /></mesh>
+      <mesh position={[0, -1.18, 0]}><cylinderGeometry args={[0.5, 0.5, 0.14, 32]} /><meshStandardMaterial color="#222" /></mesh>
+      <mesh position={[0, 1.18, 0]}><cylinderGeometry args={[0.5, 0.5, 0.14, 32]} /><meshStandardMaterial color="#222" /></mesh>
+      <mesh position={[0, 1.45, 0]}><planeGeometry args={[1.4, 0.36]} /><meshStandardMaterial map={tex} /></mesh>
+    </group>
+  );
+}
+
+export const PROPS_3D = ['contador', 'celular', 'camadas', 'ranking', 'placa', 'selo', 'checklist', 'medidor'];
 function Prop({ p, frame, fps, sp }) {
   if (!p || !PROPS_3D.includes(p.type) || frame < p.at || frame >= p.end) return null;
   const local = frame - p.at;
@@ -199,6 +268,17 @@ function Prop({ p, frame, fps, sp }) {
   const bob = Math.sin(local / 14) * 0.04;
   // fica ATRÁS e acima do boneco (como na referência), um pouco para o lado
   if (p.type === 'ranking') return <group position={[sp[0] + 0.2, 2.55 + bob, sp[1] - 1.6]} scale={0.72}><Rank3D value={p.value} name={p.items?.[0]} local={local} fps={fps} /></group>;
+  if (['placa', 'selo', 'checklist', 'medidor'].includes(p.type)) {
+    const at = p.type === 'placa' ? [sp[0] + 0.1, 2.75 + bob, sp[1] - 1.1] : [sp[0] + 0.85, (p.type === 'selo' ? 2.15 : 1.35) + bob, sp[1] - 0.8];
+    return (
+      <group position={at} scale={0.2 + s * 0.8} rotation={[0, -0.18 + (1 - s) * -0.5, 0]}>
+        {p.type === 'placa' ? <Placa3D value={p.value} /> : null}
+        {p.type === 'selo' ? <Selo3D value={p.value} local={local} /> : null}
+        {p.type === 'checklist' ? <Checklist3D items={p.items || []} local={local} len={p.end - p.at} /> : null}
+        {p.type === 'medidor' ? <Medidor3D value={p.value} label={p.items?.[0]} local={local} /> : null}
+      </group>
+    );
+  }
   const pos = p.type === 'celular' ? [sp[0] + 0.95, 1.5 + bob, sp[1] - 0.9] : p.type === 'contador' ? [sp[0] + 0.2, 2.45 + bob, sp[1] - 1.2] : [sp[0] + 0.3, 2.55 + bob, sp[1] - 1.6];
   return (
     <group position={pos} scale={0.2 + s * 0.8} rotation={[0, (1 - s) * -0.6 - 0.12, (1 - s) * 0.2]}>
@@ -300,19 +380,26 @@ function Rig({ starts, moods, props, frame, fps }) {
   const drift = local / fps;
   const sp = lerp3(SPOTS[prev % SPOTS.length], SPOTS[i % SPOTS.length], k);
   // a câmera acompanha o boneco (ele nunca sai do quadro) e se aproxima devagar dentro da cena
-  const cam = lerp3(A.cam, B.cam, k).map((v, d) => v + (d === 0 ? sp[0] + Math.sin(drift * 0.8) * 0.06 : d === 2 ? sp[1] - drift * 0.12 : 0));
-  const look = lerp3(A.look, B.look, k).map((v, d) => v + (d === 0 ? sp[0] : d === 2 ? sp[1] : 0));
+  // objeto ao lado do boneco: a câmera desliza para enquadrar os dois
+  const side = (j) => (['selo', 'checklist', 'medidor', 'celular'].includes(props?.[j]?.type) ? 0.45 : 0);
+  const sx = side(prev) + (side(i) - side(prev)) * k;
+  const cam = lerp3(A.cam, B.cam, k).map((v, d) => v + (d === 0 ? sp[0] + sx + Math.sin(drift * 0.8) * 0.06 : d === 2 ? sp[1] - drift * 0.12 : 0));
+  const look = lerp3(A.look, B.look, k).map((v, d) => v + (d === 0 ? sp[0] + sx : d === 2 ? sp[1] : 0));
   const walking = k > 0 && k < 1;
   const t = frame / fps;
   const blink = (frame % 97) < 4;
   const pose = POSES[moods[i]] || POSES.normal;
+  const pr = props?.[i];
+  const hasProp = pr && PROPS_3D.includes(pr.type) && frame >= pr.at;
+  const turn = hasProp ? interpolate(frame - pr.at, [0, 8, 34, 46], [0, 0.55, 0.55, 0.15], { ...clamp, easing: ease }) : 0; // olha para o objeto e volta para a câmera
+  const point = hasProp && frame - pr.at < 40;
   const waddle = walking ? Math.sin(t * 22) * 0.08 : 0;
   return (
     <>
       <CameraAt pos={cam} look={look} />
       <Prop p={props?.[i]} frame={frame} fps={fps} sp={SPOTS[i % SPOTS.length]} />
-      <group position={[sp[0], 0, sp[1]]} rotation={[0, walking ? (SPOTS[i % SPOTS.length][0] - SPOTS[prev % SPOTS.length][0]) * 0.25 : Math.sin(t * 0.9) * 0.1, waddle]}>
-        <Mascot pose={walking ? { ...POSES.normal, hop: 1 } : pose} t={t} blink={blink} />
+      <group position={[sp[0], 0, sp[1]]} rotation={[0, walking ? (SPOTS[i % SPOTS.length][0] - SPOTS[prev % SPOTS.length][0]) * 0.25 : Math.sin(t * 0.9) * 0.1 + turn, waddle]}>
+        <Mascot pose={walking ? { ...POSES.normal, hop: 1 } : pose} t={t} blink={blink} point={point} />
       </group>
     </>
   );
