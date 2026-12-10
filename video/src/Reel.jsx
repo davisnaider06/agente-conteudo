@@ -8,6 +8,9 @@ import {
 import { Mascot } from './Mascot.jsx';
 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
+// estilo visual: 'tech' (padrão: fundo da marca, brilho) ou 'creme' (fundo creme pontilhado, cards com borda preta e sombra dura)
+let STYLE = 'tech';
+const CREME = { bg: '#F3EEE3', surface: '#FFFFFF', muted: '#6B6B6B', light: '#141414' };
 const ease = Easing.bezier(0.33, 1, 0.68, 1);
 
 function useFonts(fonts) {
@@ -46,6 +49,11 @@ function Hi({ text = '', hi, color, underline, frame = 0 }) {
 // ---------- fundo, topo, transição e legenda ----------
 function Background({ c }) {
   const frame = useCurrentFrame();
+  if (STYLE === 'creme') return (
+    <AbsoluteFill style={{ background: c.bg }}>
+      <AbsoluteFill style={{ backgroundImage: `radial-gradient(${c.light}30 1.6px, transparent 1.6px)`, backgroundSize: '26px 26px', backgroundPosition: `0 ${-frame * 0.25}px` }} />
+    </AbsoluteFill>
+  );
   const x = 50 + Math.sin(frame / 90) * 25, y = 35 + Math.cos(frame / 110) * 15;
   const dots = Array.from({ length: 14 }, (_, i) => {
     const sx = (i * 137) % 720, speed = 0.4 + (i % 5) * 0.18;
@@ -63,6 +71,14 @@ function Background({ c }) {
 
 function Top({ brand, idx, total, progress }) {
   const { colors: c, fonts: f } = brand;
+  if (STYLE === 'creme') return (
+    <div style={{ position: 'absolute', top: 50, left: 40, right: 40, display: 'flex', gap: 8 }}>
+      {Array.from({ length: total }, (_, i) => {
+        const on = i === idx, done = i < idx;
+        return <div key={i} style={{ flex: on ? 2.2 : 1, height: 44, borderRadius: 12, border: `3px solid ${c.light}`, background: on ? c.accent : done ? c.light : '#fff', color: on ? '#fff' : done ? '#fff' : c.light, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: f.mono, fontWeight: 700, fontSize: 18, overflow: 'hidden', whiteSpace: 'nowrap' }}>{on ? `PARTE ${i + 1}` : i + 1}</div>;
+      })}
+    </div>
+  );
   return (
     <div style={{ position: 'absolute', top: 54, left: 48, right: 48 }}>
       <div style={{ display: 'flex', gap: 6 }}>
@@ -107,6 +123,16 @@ function Captions({ words, brand }) {
   const g = groups.find((x, i) => t >= x[0].start - 0.05 && t < (groups[i + 1]?.[0].start ?? 1e9));
   if (!g) return null;
   const s = pop(Math.round((t - g[0].start) * fps), fps);
+  if (STYLE === 'creme') return (
+    <div style={{ position: 'absolute', left: 40, right: 40, top: 840, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ transform: `scale(${0.85 + s * 0.15})`, opacity: s, background: '#fff', border: `3px solid ${c.light}`, boxShadow: `5px 5px 0 ${c.light}`, borderRadius: 16, padding: '10px 20px', textAlign: 'center', fontFamily: f.display, fontWeight: 700, fontSize: 50, lineHeight: 1.15, color: c.light }}>
+        {g.map((w, i) => {
+          const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
+          return <span key={i} style={{ color: on ? c.accent : c.light, marginRight: 12, display: 'inline-block' }}>{w.text}</span>;
+        })}
+      </div>
+    </div>
+  );
   return (
     <div style={{ position: 'absolute', left: 40, right: 40, top: 840, display: 'flex', justifyContent: 'center' }}>
       <div style={{
@@ -125,7 +151,9 @@ function Captions({ words, brand }) {
 
 // ---------- peças de interface ----------
 const Card = ({ c, children, style }) => (
-  <div style={{ background: c.surface, border: `2px solid ${c.light}1a`, borderRadius: 30, padding: 34, boxShadow: `0 30px 60px rgba(0,0,0,.4), 0 0 0 1px ${c.accent}10`, ...style }}>{children}</div>
+  <div style={{ background: c.surface, borderRadius: STYLE === 'creme' ? 22 : 30, padding: 34,
+    ...(STYLE === 'creme' ? { border: `3px solid ${c.light}`, boxShadow: `8px 8px 0 ${c.light}` } : { border: `2px solid ${c.light}1a`, boxShadow: `0 30px 60px rgba(0,0,0,.4), 0 0 0 1px ${c.accent}10` }),
+    ...style, ...(STYLE === 'creme' && style?.borderColor ? { borderColor: c.light } : {}) }}>{children}</div>
 );
 const Tag = ({ brand, children }) => (
   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontFamily: brand.fonts.mono, fontSize: 22, color: brand.colors.accent, border: `2px solid ${brand.colors.accent}66`, borderRadius: 40, padding: '8px 18px', letterSpacing: 1, textTransform: 'uppercase' }}>
@@ -416,7 +444,9 @@ function MascotLayer({ script, audio, starts, durs, brand }) {
   );
 }
 
-export function Reel({ script, brand, audio }) {
+export function Reel({ script, brand: rawBrand, audio }) {
+  STYLE = rawBrand.style === 'creme' ? 'creme' : 'tech';
+  const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: rawBrand.colors.accent === '#00C2FF' ? '#FF6A1A' : rawBrand.colors.accent } } : rawBrand;
   useFonts(brand.fonts);
   const { fps } = useVideoConfig();
   const durs = audio.map((a) => Math.ceil(a.duration * fps));

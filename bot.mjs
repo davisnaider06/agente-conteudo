@@ -419,7 +419,7 @@ async function handleReelJob(req, res) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       script: { title: reel.title, scenes: reel.scenes },
-      brand: brandForVideo(c.brand),
+      brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech' },
       tts: voiceFor(c),
     }));
     return true;
@@ -469,7 +469,8 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
 /voz: voz da narração dos reels (e /vozes para comparar)
 /plano: agenda automática (diario, 3x, semanal)
 /concorrentes, /pesquisa: análise do nicho
-/agendados: o que está programado` : ''));
+/agendados: o que está programado
+/estilo: visual dos reels (tech ou creme)` : ''));
   });
 
   bot.command('convidar', (ctx) => {
@@ -561,6 +562,16 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     if (!waiting && !/\/?clonar/i.test(ctx.message.caption || '')) return;
     awaitingClone.delete(ctx.chat.id);
     return doClone(ctx, c, ctx.message.voice || ctx.message.audio || ctx.message.document);
+  });
+
+  bot.command('estilo', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const st = ctx.match.trim().toLowerCase();
+    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca`);
+    if (!['tech', 'creme'].includes(st)) return ctx.reply('Use: /estilo tech ou /estilo creme');
+    kvSet(`style:${c.id}`, st);
+    ctx.reply(`🎨 Estilo dos reels de ${c.name}: ${st}. Vale a partir do próximo vídeo.`);
   });
 
   // ---------- agenda ----------
