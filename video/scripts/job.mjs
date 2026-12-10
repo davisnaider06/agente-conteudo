@@ -143,7 +143,7 @@ try {
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
   // imagens/clipes do fal rodam em paralelo com a narração
-  const storyPrep = story ? prepareStory(job.script, job.images || {}, PUB) : mascot ? prepareMascot(job.script, job.images || {}, PUB) : null;
+  const storyPrep = story ? prepareStory(job.script, job.images || {}, PUB) : mascot && !job.script.render3d ? prepareMascot(job.script, job.images || {}, PUB) : null; // 3D em código: sem fal
   storyPrep?.catch(() => {});
 
   let audio;
@@ -174,7 +174,7 @@ try {
   }
 
   let imgWarns = [];
-  if (story || mascot) imgWarns = await storyPrep;
+  if (story || mascot) imgWarns = (await storyPrep) || [];
   // história com Veo: a legenda segue a fala REAL do clipe (tempo medido no áudio), não uma estimativa
   if (veo && !process.env.FAKE_TTS) {
     const idx = job.script.shots.map((sh, i) => (!isNarr(sh) && sh.line && sh.clip ? i : -1)).filter((i) => i >= 0);
@@ -227,6 +227,8 @@ try {
   await renderMedia({
     composition, serveUrl, codec: 'h264', audioCodec: 'aac', crf: 23, pixelFormat: 'yuv420p',
     outputLocation: OUT, inputProps, browserExecutable, chromiumOptions: { gl: 'swangle' },
+    // 3D (WebGL por software): várias abas renderizando juntas geravam quadro "quebrado" (imagem repetida em faixas)
+    ...(job.script.render3d ? { concurrency: 1 } : {}),
     onProgress: ({ progress }) => { const p = Math.floor(progress * 10); if (p !== last) { last = p; console.log(`${p * 10}%`); } },
   });
   const size = fs.statSync(OUT).size;

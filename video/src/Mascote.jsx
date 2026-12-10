@@ -2,6 +2,7 @@
 // numa plaquinha + elementos gráficos (contador tipo odômetro, barras, camadas, celular, CTA com comentário/seguir/direct).
 // Props: { script, brand, audio, music }
 import { useEffect, useState } from 'react';
+import { World3D } from './World3D.jsx';
 import {
   AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, spring, staticFile,
   useCurrentFrame, useVideoConfig, Easing,
@@ -396,7 +397,7 @@ function cueFrame(cue, words, fps) {
   return w ? Math.max(0, Math.round(w.start * fps) - 2) : 0;
 }
 
-function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look }) {
+function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look, three }) {
   const frame = useCurrentFrame();
   // clipe encadeado (termina no 1º quadro do próximo): sem "soco" nem balanço, para a emenda ficar contínua
   const punch = sh.chained ? 1 : interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
@@ -406,15 +407,15 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look }) {
   const { fps } = useVideoConfig();
   const cf = o.type === 'cta' ? 0 : Math.min(cueFrame(o.cue, a.words, fps), Math.max(0, dur - 45));
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: three ? 'transparent' : '#000' }}>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
-      <AbsoluteFill style={{ transform: sh.chained ? undefined : `scale(${punch + Math.sin(frame / 20) * 0.01}) translate(${Math.sin(frame / 17) * 6}px, ${Math.cos(frame / 23) * 5}px)` }}>
+      {three ? null : <AbsoluteFill style={{ transform: sh.chained ? undefined : `scale(${punch + Math.sin(frame / 20) * 0.01}) translate(${Math.sin(frame / 17) * 6}px, ${Math.cos(frame / 23) * 5}px)` }}>
         {sh.clip
           ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={sh.chained ? Math.min(2, Math.max(0.8, clipFrames / dur)) : Math.min(1, Math.max(0.55, clipFrames / dur))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Img src={staticFile(sh.img)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${1.05 + k * 0.1})` }} /> : null}
-      </AbsoluteFill>
+      </AbsoluteFill>}
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 75%, rgba(0,0,0,0.4) 100%)' }} />
-      <Ambient pal={pal} />
+      {three ? null : <Ambient pal={pal} />}
       <Sequence from={cf} layout="none">
       {o.type === 'contador' ? <Counter value={o.value} label={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'barras' ? <Bars items={o.items || []} pal={pal} /> : null}
@@ -456,9 +457,10 @@ export function Mascote({ script, brand, audio, music }) {
   return (
     <AbsoluteFill style={{ background: '#000', overflow: 'hidden' }}>
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
+      {script.render3d ? <World3D starts={starts} moods={script.shots.map((sh) => sh.mood)} /> : null}
       {script.shots.map((sh, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
-          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} look={script.look} />
+          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} look={script.look} three={!!script.render3d} />
         </Sequence>
       ))}
     </AbsoluteFill>
