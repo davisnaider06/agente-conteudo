@@ -797,9 +797,17 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     if (slots && !slots.length) return ctx.reply('Esses horários de hoje já passaram.');
     const plan = { freq, time: t, active: true, ...(styles.length ? { styles } : {}), ...(slots ? { slots } : {}), ...(auto ? { auto: true } : {}) };
     kvSet(`plan:${c.id}`, plan);
+    // replanejou: o reel pendente de um horário que saiu do plano é descartado (senão ele segura a agenda)
+    const old = state.reels[c.id];
+    let dropped = '';
+    if (old?.slot && old.status !== 'publishing' && nextSlot(plan, old.slot - 1) !== old.slot) {
+      if (old.videoUrl) deleteFiles(`${c.id}/${old.id}/`).catch(() => {});
+      delete state.reels[c.id]; dropped = `\n🗑️ Descartei o reel pendente de ${fmtSlot(old.slot)} (${old.title}).`;
+    }
+    state.doneSlots[c.id] = Math.min(state.doneSlots[c.id] ?? 0, Date.now()); save();
     const next = nextSlot(plan, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
     const rot = styles.length ? `\nEstilos alternados: ${(() => { const out = []; for (let s = next; s && out.length < 3; s = nextSlot(plan, s)) out.push(`${slots ? fmtSlot(s).split(' às ')[1] : fmtSlot(s).split(' às ')[0]} ${styleForSlot(plan, s)}`); return out.join(', '); })()}` : '';
-    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. ${auto ? ' 🤖 Automático: gera e posta sem pedir aprovação.' : ` O roteiro chega ${LEAD_H}h antes para aprovação.`}${rot}${state.reels[c.id] && !state.reels[c.id].slot ? `\n⚠️ Tem um reel manual pendente (${state.reels[c.id].title}). A agenda só começa depois que ele for postado ou descartado.` : ''}${hasBrand(c) ? '' : '\n⚠️ Essa marca ainda não tem cadastro (dados da marca), sem isso a agenda não consegue escrever o roteiro.'}`);
+    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. ${auto ? ' 🤖 Automático: gera e posta sem pedir aprovação.' : ` O roteiro chega ${LEAD_H}h antes para aprovação.`}${rot}${dropped}${state.reels[c.id] && !state.reels[c.id].slot ? `\n⚠️ Tem um reel manual pendente (${state.reels[c.id].title}). A agenda só começa depois que ele for postado ou descartado.` : ''}${hasBrand(c) ? '' : '\n⚠️ Essa marca ainda não tem cadastro (dados da marca), sem isso a agenda não consegue escrever o roteiro.'}`);
     tickSoon();
   });
 
