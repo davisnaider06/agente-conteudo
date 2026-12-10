@@ -1,0 +1,27 @@
+{
+  "name": "INSERT",
+  "handle": "",
+  "tagline": "Dê Play na sua imaginação.",
+  "promise": "Transformar uma ideia, um áudio ou uma referência em um filme pronto para a tela certa.",
+  "positioning": "Produtora audiovisual brasileira especializada em IA generativa: filmes publicitários e institucionais, curtas hiper-realistas, animação 2D e 3D, séries com personagens originais, filmagem em locação e pós-produção completa. Atende empresas, agências e instituições no Brasil e no exterior (ex.: Conferência Geral da Igreja Adventista nos EUA, Casa Publicadora Brasileira, Granix, Yamaha).",
+  "audience": "Donos de empresa, gestores de marketing, agências e instituições (inclusive igrejas e organizações) que precisam de vídeo de alta qualidade para redes sociais, eventos e campanhas, e querem entender o que a IA generativa consegue entregar hoje sem perder emoção e qualidade de cinema.",
+  "tone": "Cinematográfico, acolhedor e confiante. Conta histórias com emoção, mostra o bastidor e o antes/depois, frases curtas, sem jargão técnico e sem hype vazio. pt-BR.",
+  "colors": {
+    "bg": "#030817",
+    "surface": "#0F1D38",
+    "muted": "#B4C1D1",
+    "light": "#F2F6FB",
+    "accent": "#4FC8FF"
+  },
+  "fonts": {
+    "display": "Archivo",
+    "body": "Archivo",
+    "mono": "IBM Plex Mono"
+  },
+  "logo": { "white": "logo_white.png", "blend": "screen" },
+  "rules": [
+    "Fundo azul-marinho como padrão; ciano só para destaque.",
+    "Só fatos reais da INSERT: nunca inventar clientes, números ou prêmios.",
+    "Temas: bastidores de produção com IA, histórias que emocionam, como uma ideia vira filme, estilos visuais (hiper-realismo, 3D, 2D), dicas de vídeo para marcas."
+  ]
+}
