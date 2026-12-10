@@ -11,7 +11,7 @@ import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
-import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot } from './schedule.mjs';
+import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { analyzeViral, viralList, clearVirals, viralText } from './viral.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
@@ -150,7 +150,7 @@ async function sendDraft(bot, chatId, client, post) {
 // ---------- reels ----------
 const REEL_WORDS = /\b(reels?|v[íi]deos?)\b/i;
 // render que nunca voltou (Actions caiu): libera depois de 20 min
-const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > 20 * 60e3;
+const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > (['historia', 'mascote'].includes(r.kind) ? 45 : 20) * 60e3; // clipes de IA demoram mais
 const botFor = (only) => bots.find((b) => b.only === only)?.bot ?? mainBot;
 
 async function produceReel(bot, chatId, client, opts, only) {
@@ -184,9 +184,11 @@ async function produceReel(bot, chatId, client, opts, only) {
     if (!opts.previous && !isAdmin(chatId) && !opts.slot) countPost(client.id);
     if (cur?.videoUrl) deleteFiles(`${client.id}/${cur.id}/`).catch(() => {});
     const slot = opts.slot ?? opts.previous?.slot ?? null, idea = opts.idea ?? opts.previous?.idea ?? null;
-    state.reels[client.id] = { ...reel, style: st || null, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
+    const auto = !!(opts.auto ?? opts.previous?.auto);
+    state.reels[client.id] = { ...reel, style: st || null, auto, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
     save();
     await sendReelScript(bot, chatId, client, state.reels[client.id]);
+    if (auto) { await bot.api.sendMessage(chatId, '🤖 Agenda automática: já vou gerar o vídeo e postar no horário, sem esperar aprovação.'); startRender(bot, chatId, client).catch((e) => console.error('auto render', e)); }
     if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
     else await notifyAdmins(bot, `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
   } catch (e) {
@@ -215,6 +217,7 @@ async function startRender(bot, chatId, client) {
   if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
   if (['historia', 'mascote'].includes(reel.kind) && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
   reel.job = { token: newJobToken(), startedAt: Date.now() };
+  reel.renders = (reel.renders ?? 0) + 1;
   reel.status = 'rendering'; reel.chatId = chatId; save();
   const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
   try {
@@ -229,6 +232,14 @@ async function startRender(bot, chatId, client) {
 
 async function sendReelVideo(client, reel, buf) {
   const bot = botFor(reel.only);
+  if (reel.auto && reel.slot) { // agenda automática: sem botões, posta sozinho no horário
+    await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
+    if (reel.slot - 15 * 60e3 > Date.now()) {
+      reel.status = 'scheduled'; reel.scheduledBy = reel.chatId; save();
+      return bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n🤖 Posto sozinho ${fmtSlot(reel.slot)}.`, { reply_markup: new InlineKeyboard().text('📤 Postar agora', `rpub:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`) });
+    }
+    return publishReelFor(bot, reel.chatId, client);
+  }
   const kb = new InlineKeyboard();
   if (reel.slot && reel.slot > Date.now()) kb.text(`✅ Postar ${fmtSlot(reel.slot)}`, `rsch:${client.id}`).row().text('📤 Postar agora', `rpub:${client.id}`).row();
   else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
@@ -427,7 +438,7 @@ async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only, style } =
   const s = replaceSlot ?? slot;
   const b = bot ?? botFor(ownBotOf(c));
   const theme = idea ? `${idea.theme}. Gancho: ${idea.hook}. Formato: ${idea.format}` : '';
-  return produceReel(b, chatId ?? chatOf(c), c, { theme, slot: s, idea, style: style ?? styleForSlot(planOf(c), s) ?? undefined }, only ?? ownBotOf(c));
+  return produceReel(b, chatId ?? chatOf(c), c, { theme, slot: s, idea, style: style ?? styleForSlot(planOf(c), s) ?? undefined, auto: !!planOf(c)?.auto }, only ?? ownBotOf(c));
 }
 
 async function agendaTick() {
@@ -439,6 +450,8 @@ async function agendaTick() {
     const b = botFor(reel?.only ?? ownBotOf(c));
     try {
       if (reel && stale(reel)) { reel.status = 'script'; save(); }
+      // agenda automática: render que falhou tenta mais uma vez sozinho
+      if (reel?.auto && reel.slot && reel.status === 'script' && (reel.renders ?? 0) < 2 && now < reel.slot + 3600e3) { await startRender(b, reel.chatId, c); continue; }
       if (reel?.slot) {
         if (reel.status === 'scheduled' && now >= reel.slot - 15 * 60e3 && (!reel.failedAt || now - reel.failedAt > 50 * 60e3)) {
           await publishReelFor(b, reel.scheduledBy || reel.chatId, c);
@@ -473,7 +486,7 @@ function agendaStatus() {
     const plan = planOf(c), reel = state.reels[c.id], ig = igOf(c);
     const next = plan?.active && PLANS[plan.freq] ? nextSlot(plan, Math.max(Date.now() - 60e3, state.doneSlots[c.id] ?? 0)) : null;
     return [`• ${c.id} (${c.name})`,
-      `plano: ${plan?.active ? `${plan.freq} ${plan.time}${plan.styles?.length ? ` (${plan.styles.join(' > ')})` : ''}` : 'desligado'}`,
+      `plano: ${plan?.active ? `${plan.freq} ${plan.slots ? plan.slots.map((x) => fmtSlot(x).split(' às ')[1]).join(',') : plan.time}${plan.auto ? ' auto' : ''}${plan.styles?.length ? ` (${plan.styles.join(' > ')})` : ''}` : 'desligado'}`,
       `IG: ${ig.igUserId && ig.token ? 'ok' : 'SEM INSTAGRAM'}`,
       `marca: ${hasBrand(c) ? 'ok' : 'SEM CADASTRO'}`,
       `estilo: ${kvGet(`style:${c.id}`) || 'tech'}`,
@@ -697,20 +710,25 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   bot.command('plano', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
-    const [freq, time, ...rest] = ctx.match.trim().toLowerCase().split(/[\s,]+/);
-    const styles = rest.map((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).filter(Boolean);
+    const [freq, ...args] = ctx.match.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const times = args.filter((x) => parseTime(x)), auto = args.includes('auto');
+    const time = times[0];
+    const styles = args.filter((x) => !parseTime(x) && x !== 'auto').map((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
     if (styles.some((x) => !STYLES.includes(x))) return ctx.reply(`Estilo inválido. Use: ${STYLES.join(', ')} (ex.: /plano 3x 12:00 historia motion mascote)`);
     const cur = planOf(c);
-    if (!freq) return ctx.reply(`Plano de ${c.name}: ${cur?.active ? `${PLANS[cur.freq].label} às ${cur.time}` : 'desligado'}\n\n/plano diario 12:00\n/plano 3x 12:00 (seg, qua, sex)\n/plano semanal 12:00 (terça)\n/plano 3x 12:00 historia motion mascote (alterna estilos: seg, qua, sex)\n/plano off\n\nO roteiro chega ${LEAD_H}h antes de cada horário para aprovação.`);
+    if (!freq) return ctx.reply(`Plano de ${c.name}: ${cur?.active ? `${PLANS[cur.freq].label} às ${cur.time}` : 'desligado'}\n\n/plano diario 12:00\n/plano 3x 12:00 (seg, qua, sex)\n/plano semanal 12:00 (terça)\n/plano 3x 12:00 historia motion mascote (alterna estilos: seg, qua, sex)\n/plano hoje 12:00 15:00 18:00 historia motion mascote auto (teste: horários de hoje; auto = gera e posta sem aprovação)\n/plano off\n\nO roteiro chega ${LEAD_H}h antes de cada horário para aprovação.`);
     if (freq === 'off') { kvSet(`plan:${c.id}`, { ...(cur || {}), active: false }); return ctx.reply(`⏸️ Agenda de ${c.name} desligada.`); }
     if (!PLANS[freq]) return ctx.reply('Use: diario, 3x ou semanal (ex.: /plano 3x 12:00)');
     const t = time ? parseTime(time) : (cur?.time || '12:00');
     if (!t) return ctx.reply('Horário inválido. Ex.: 12:00 ou 18:30');
-    const plan = { freq, time: t, active: true, ...(styles.length ? { styles } : {}) };
+    if (freq === 'hoje' && !times.length) return ctx.reply('Use: /plano hoje 12:00 15:00 18:00 historia motion mascote auto');
+    const slots = freq === 'hoje' ? times.map((x) => todayAt(parseTime(x))).filter((x) => x > Date.now()).sort((a, b) => a - b) : null;
+    if (slots && !slots.length) return ctx.reply('Esses horários de hoje já passaram.');
+    const plan = { freq, time: t, active: true, ...(styles.length ? { styles } : {}), ...(slots ? { slots } : {}), ...(auto ? { auto: true } : {}) };
     kvSet(`plan:${c.id}`, plan);
     const next = nextSlot(plan, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
-    const rot = styles.length ? `\nEstilos alternados: ${[0, 1, 2].map((i) => { let s = next; for (let k = 0; k < i; k++) s = nextSlot(plan, s); return `${fmtSlot(s).split(' às ')[0]} ${styleForSlot(plan, s)}`; }).join(', ')}` : '';
-    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. O roteiro chega ${LEAD_H}h antes para aprovação.${rot}${hasBrand(c) ? '' : '\n⚠️ Essa marca ainda não tem cadastro (dados da marca), sem isso a agenda não consegue escrever o roteiro.'}`);
+    const rot = styles.length ? `\nEstilos alternados: ${(() => { const out = []; for (let s = next; s && out.length < 3; s = nextSlot(plan, s)) out.push(`${slots ? fmtSlot(s).split(' às ')[1] : fmtSlot(s).split(' às ')[0]} ${styleForSlot(plan, s)}`); return out.join(', '); })()}` : '';
+    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. ${auto ? ' 🤖 Automático: gera e posta sem pedir aprovação.' : ` O roteiro chega ${LEAD_H}h antes para aprovação.`}${rot}${state.reels[c.id] && !state.reels[c.id].slot ? `\n⚠️ Tem um reel manual pendente (${state.reels[c.id].title}). A agenda só começa depois que ele for postado ou descartado.` : ''}${hasBrand(c) ? '' : '\n⚠️ Essa marca ainda não tem cadastro (dados da marca), sem isso a agenda não consegue escrever o roteiro.'}`);
     tickSoon();
   });
 
