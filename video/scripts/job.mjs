@@ -61,6 +61,18 @@ try {
     }
     process.exit(0);
   }
+  if (job.mode === 'stems') {
+    // voz limpa + tempos das palavras de um MP4 já renderizado (para compor um vídeo novo com a mesma narração)
+    execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0', 'demucs==4.0.1', 'torch==2.5.1', 'torchaudio==2.5.1', '--extra-index-url', 'https://download.pytorch.org/whl/cpu'], { stdio: 'inherit' });
+    const dir = path.join(ROOT, 'out', 'stems');
+    const src = path.join(ROOT, 'out', 'src.mp4');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(src, Buffer.from(await (await fetch(job.video)).arrayBuffer()));
+    execFileSync('python3', [path.join(ROOT, 'scripts', 'stems.py'), src, dir], { stdio: 'inherit' });
+    // a branch previews só guarda out/reel.mp4: vai um tar com voice.wav + words.json
+    execFileSync('tar', ['-cf', OUT, '-C', dir, 'voice.wav', 'words.json']);
+    process.exit(0);
+  }
   if (job.mode === 'voices') {
     // comparação de vozes: mesma frase em cada provedor, devolve um mp3 por vez
     const dir = path.join(ROOT, 'out', 'samples');
