@@ -415,10 +415,17 @@ export const newJobToken = () => crypto.randomBytes(18).toString('base64url');
 export async function dispatchRender(jobUrl) {
   const { GH_TOKEN, GH_REPO = 'davisnaider06/agente-conteudo', GH_REF = 'main' } = process.env;
   if (!GH_TOKEN) throw new Error('falta GH_TOKEN no servidor (token do GitHub com permissão de Actions)');
-  const res = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/render-reel.yml/dispatches`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${GH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
-    body: JSON.stringify({ ref: GH_REF, inputs: { job_url: jobUrl } }),
-  });
+  // o GitHub às vezes devolve 500 passageiro no dispatch: tenta de novo (5 s, 20 s, 60 s) antes de desistir
+  let res;
+  for (const wait of [0, 5000, 20000, 60000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    res = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/render-reel.yml/dispatches`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${GH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
+      body: JSON.stringify({ ref: GH_REF, inputs: { job_url: jobUrl } }),
+    }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+    if (res.ok || (res.status && res.status < 500 && res.status !== 429)) break;
+    console.error('dispatch do render falhou, tentando de novo:', res.status);
+  }
   if (!res.ok) throw new Error(`GitHub Actions recusou (${res.status}): ${(await res.text()).slice(0, 200)}`);
 }
