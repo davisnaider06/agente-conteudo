@@ -167,6 +167,90 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
   return { ...r, kind: 'historia', short, scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
+// ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
+const Overlay = z.object({
+  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta']),
+  value: z.string(),
+  items: z.array(z.string()),
+});
+const MShot = z.object({
+  title: z.string(),
+  narration: z.string(),
+  image_prompt: z.string(),
+  motion: z.string(),
+  mood: z.enum(['normal', 'triste', 'feliz', 'focado', 'surpreso']),
+  overlay: Overlay,
+});
+const MascotReel = z.object({
+  title: z.string(),
+  mascot: z.string(),
+  palette: z.enum(PALETTES),
+  shots: z.array(MShot),
+  cta_word: z.string(),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+});
+
+const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de massinha/3D estilizado da marca vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
+
+ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas):
+1. Gancho com NÚMERO nos 3 primeiros segundos (ex.: "Viralizei em 1 semana", contador subindo).
+2. Método/segredo (o que fiz, nome da técnica).
+3. Como funciona (2 ou 3 cenas mostrando o processo).
+4. Resultado/bônus.
+5. Contraste (antes triste x agora feliz) — opcional.
+6. CTA encenado: "Comenta <PALAVRA> e me segue" (overlay cta).
+Total: 8 a 12 cenas de 2 a 4 segundos.
+
+CAMPOS DE CADA CENA:
+- title: etiqueta do topo, 2 a 4 palavras em CAIXA ALTA (ex.: "VIRALIZEI EM 1 SEMANA", "ENGENHARIA REVERSA").
+- narration: 5 a 12 palavras, fala natural em primeira pessoa.
+- image_prompt EM INGLÊS (20 a 40 palavras): o mascote ("the mascot") fazendo algo concreto num cenário 3D de brinquedo (stage with purple lights, workshop with pegboard and tools, shelf with colorful boxes, office desk, city at night...), objetos grandes e simbólicos (giant phone, play button, charts, gears, magnifying glass). NÃO descreva a aparência do mascote. Sem texto escrito na imagem, sem marcas reais.
+- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz durante o clipe e o movimento de câmera.
+- mood: emoção do mascote (triste na parte de "antes").
+- overlay: elemento gráfico por cima do vídeo:
+  - contador: value = número final (ex.: "2400000"), items = [rótulo curto, ex.: "VIEWS"]
+  - barras: items = rótulos (ex.: ["SEG","TER","QUA","QUI","SEX","SÁB","DOM"]), value = ""
+  - camadas: items = 3 a 4 palavras empilhadas (ex.: ["GANCHO","RITMO","CORES","CORTES"])
+  - celular: value = texto curto na tela do celular (ex.: "MEU TEXTO")
+  - cta: value = a PALAVRA do CTA, items = [@ da marca]
+  - nenhum: value "" e items []
+  Use overlay em metade das cenas, no máximo; o último é sempre cta.
+
+MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
+{{MASCOT}}
+palette: paleta do vídeo (mesmas opções: neon_roxo, por_do_sol, verde_menta, vermelho_forte, creme_laranja, preto_amarelo, rosa_choque, oceano_profundo, terra_quente, branco_minimal, vinho_dourado, lima_eletrico).
+cta_word: a palavra do CTA em caixa alta.
+LEGENDA (caption): 3 a 5 linhas com o gancho e o CTA. hashtags: 5 a 8.`;
+
+export async function generateMascotScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, mascot = null }) {
+  const api = makeApi(clientId, onBudgetAlert);
+  const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
+  const guide = MASCOT_GUIDE.replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Crie o mascote agora (ele será fixo nos próximos vídeos).');
+  const msg = await api.parse({
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(MascotReel) },
+    messages: [{ role: 'user', content:
+      `${guide}\n\nMARCA:\n${brandJson}\n\n` +
+      (previous
+        ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') }],
+  });
+  check(msg, 'roteiro do mascote');
+  if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
+  const r = msg.parsed_output;
+  if (mascot) r.mascot = mascot;
+  r.shots = r.shots.slice(0, 12);
+  const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
+  const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
+  return { ...r, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+}
+
+function mascotText(r) {
+  const nw = r.shots.reduce((k, s) => k + s.narration.split(/\s+/).length, 0);
+  const lines = r.shots.map((s, i) => `${i + 1}. [${s.title}] ${s.narration}${s.overlay?.type && s.overlay.type !== 'nenhum' ? ` (${s.overlay.type}${s.overlay.value ? ': ' + s.overlay.value : ''})` : ''}`);
+  return `🎬 Reel mascote 3D: ${r.title}\n(~${Math.round(nw / 2.6)}s, ${r.shots.length} cenas animadas, custo ~US$ ${(r.shots.length * 0.17 + 0.1).toFixed(2)})\nMascote: ${r.mascot}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+}
+
 function storyText(r) {
   const nw = r.shots.reduce((k, s) => k + s.line.split(/\s+/).length, 0);
   const cast = r.characters.map((c) => `${c.name} (${c.voice.replace('_', ' ')})`).join(', ');
@@ -180,6 +264,7 @@ const words = (r) => r.scenes.reduce((n, s) => n + s.narration.split(/\s+/).leng
 /** Texto do roteiro para aprovação no Telegram (sem Markdown, para não quebrar com caracteres especiais). */
 export function scriptText(r) {
   if (r.kind === 'historia') return storyText(r);
+  if (r.kind === 'mascote') return mascotText(r);
   const secs = Math.round(words(r) / 2.6);
   const lines = r.scenes.map((s, i) => {
     const tela = [s.stat, s.heading, ...(s.items || [])].filter(Boolean).join(' | ');

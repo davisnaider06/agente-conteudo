@@ -12,7 +12,7 @@ import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, nextSlot, fmtSlot, parseTime } from './schedule.mjs';
-import { generateReelScript, generateStoryScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
+import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
@@ -170,11 +170,14 @@ async function produceReel(bot, chatId, client, opts, only) {
   busy.add(key);
   const status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
   try {
-    const kind = opts.previous?.kind ?? (kvGet(`style:${client.id}`) === 'historia' ? 'historia' : 'motion');
-    const reel = await (kind === 'historia' ? generateStoryScript : generateReelScript)({
+    const st = kvGet(`style:${client.id}`);
+    const kind = opts.previous?.kind ?? (st === 'historia' ? 'historia' : st === 'mascote' ? 'mascote' : 'motion');
+    const reel = await (kind === 'historia' ? generateStoryScript : kind === 'mascote' ? generateMascotScript : generateReelScript)({
+      mascot: kvGet(`mascot:${client.id}`) || null,
       brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback, short: opts.short ?? opts.previous?.short,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
+    if (reel.kind === 'mascote' && reel.mascot && !kvGet(`mascot:${client.id}`)) kvSet(`mascot:${client.id}`, reel.mascot); // mascote fixo da marca
     if (!opts.previous && !isAdmin(chatId) && !opts.slot) countPost(client.id);
     if (cur?.videoUrl) deleteFiles(`${client.id}/${cur.id}/`).catch(() => {});
     const slot = opts.slot ?? opts.previous?.slot ?? null, idea = opts.idea ?? opts.previous?.idea ?? null;
@@ -207,7 +210,7 @@ async function sendReelScript(bot, chatId, client, reel) {
 async function startRender(bot, chatId, client) {
   const reel = state.reels[client.id];
   if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
-  if (reel.kind === 'historia' && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
+  if (['historia', 'mascote'].includes(reel.kind) && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
   reel.job = { token: newJobToken(), startedAt: Date.now() };
   reel.status = 'rendering'; reel.chatId = chatId; save();
   const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
@@ -431,6 +434,8 @@ async function handleReelJob(req, res) {
     res.end(JSON.stringify({
       script: reel.kind === 'historia'
         ? { kind: 'historia', title: reel.title, characters: reel.characters, shots: reel.shots }
+        : reel.kind === 'mascote'
+        ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
       brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech', look: reel.look || null },
       tts: voiceFor(c),
@@ -487,7 +492,7 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
 /plano: agenda automática (diario, 3x, semanal)
 /concorrentes, /pesquisa: análise do nicho
 /agendados: o que está programado
-/estilo: visual dos reels (tech, creme ou historia)` : ''));
+/estilo: visual dos reels (tech, creme, historia ou mascote)` : ''));
   });
 
   bot.command('convidar', (ctx) => {
@@ -587,8 +592,9 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const st = ctx.match.trim().toLowerCase();
-    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca\n/estilo historia: história animada 3D com personagens (imagens e clipes de IA, ~US$2 por vídeo)`);
-    if (!['tech', 'creme', 'historia'].includes(st)) return ctx.reply('Use: /estilo tech, /estilo creme ou /estilo historia');
+    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca\n/estilo historia: história animada 3D com personagens (clipes de IA com fala, ~US$2 a 3 por vídeo)\n/estilo mascote: mascote 3D da marca em massinha, título no topo, legenda palavra a palavra (~US$2 por vídeo). /estilo mascote-novo troca o mascote`);
+    if (st === 'mascote-novo') { kvSet(`mascot:${c.id}`, null); kvSet(`style:${c.id}`, 'mascote'); return ctx.reply('🧸 Ok, o próximo reel cria um mascote novo para a marca.'); }
+    if (!['tech', 'creme', 'historia', 'mascote'].includes(st)) return ctx.reply('Use: /estilo tech, creme, historia ou mascote');
     kvSet(`style:${c.id}`, st);
     ctx.reply(`🎨 Estilo dos reels de ${c.name}: ${st}. Vale a partir do próximo vídeo.`);
   });

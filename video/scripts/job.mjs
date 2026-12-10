@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
-import { prepareStory, storyTtsScenes, clipSeconds, estimateWords, isNarr } from './story.mjs';
+import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, estimateWords, isNarr } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -68,19 +68,22 @@ try {
   fs.rmSync(PUB, { recursive: true, force: true });
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
+  const mascot = job.script.kind === 'mascote';
+  if (mascot) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.narration); }); // 4 s quase sempre
   const story = job.script.kind === 'historia';
   const veo = story && /veo/.test(job.images?.storyVideo || 'veo');
   // história com Veo: a fala dos personagens vem do próprio clipe; só o narrador usa a voz (TTS)
   // história sem Veo: cada fala vira uma "cena" de narração com a voz do personagem
   const narrIdx = veo ? job.script.shots.map((sh, i) => (isNarr(sh) ? i : -1)).filter((i) => i >= 0) : null;
-  const ttsJob = !story ? job
+  const ttsJob = mascot ? { ...job, script: { scenes: job.script.shots.map((sh) => ({ narration: sh.narration, tail: 0.12, min: 1.5 })) } }
+    : !story ? job
     : veo ? { ...job, script: { scenes: narrIdx.map((i) => ({ narration: job.script.shots[i].line, tail: 0.3 })) } }
     : { ...job, script: { scenes: storyTtsScenes(job.script) } };
   if (veo) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.line); }); // ajustado depois para o narrador
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
   // imagens/clipes do fal rodam em paralelo com a narração
-  const storyPrep = story ? prepareStory(job.script, job.images || {}, PUB) : null;
+  const storyPrep = story ? prepareStory(job.script, job.images || {}, PUB) : mascot ? prepareMascot(job.script, job.images || {}, PUB) : null;
   storyPrep?.catch(() => {});
 
   let audio;
@@ -106,7 +109,7 @@ try {
   }
 
   let imgWarns = [];
-  if (story) imgWarns = await storyPrep;
+  if (story || mascot) imgWarns = await storyPrep;
   else if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
   // trilha: faixa própria em video/music/ (se houver) ou gerada por código; nunca derruba o render
   let music = null;
@@ -124,7 +127,7 @@ try {
   console.log('bundling...');
   const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
   const browserExecutable = process.env.BROWSER_EXECUTABLE || null;
-  const composition = await selectComposition({ serveUrl, id: story ? 'Story' : 'Reel', inputProps, browserExecutable });
+  const composition = await selectComposition({ serveUrl, id: story ? 'Story' : mascot ? 'Mascote' : 'Reel', inputProps, browserExecutable });
   console.log(`render ${composition.durationInFrames} frames (${(composition.durationInFrames / 30).toFixed(1)}s)`);
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   let last = -1;

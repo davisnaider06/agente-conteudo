@@ -1,6 +1,7 @@
 import { Composition } from 'remotion';
 import { Reel } from './Reel.jsx';
 import { Story } from './Story.jsx';
+import { Mascote } from './Mascote.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -14,6 +15,7 @@ const storySample = { script: { title: 'Exemplo', characters: [], shots: [{ line
 
 export const Root = () => (
   <>
+  <Composition id="Mascote" component={Mascote} fps={FPS} width={720} height={1280} durationInFrames={90} defaultProps={storySample} calculateMetadata={meta} />
   <Composition id="Story" component={Story} fps={FPS} width={720} height={1280} durationInFrames={90} defaultProps={storySample} calculateMetadata={meta} />
   <Composition
     id="Reel"

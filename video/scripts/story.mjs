@@ -158,3 +158,59 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   log('imagens', urls.filter((u) => typeof u === 'string').length, '/', script.shots.length, 'clipes', anim.filter((i) => script.shots[i].clip).length);
   return warns;
 }
+
+// ---------- tipo "mascote 3D" ----------
+const CLAY = 'Cute 3D claymation / soft clay toy render, stylized miniature diorama set, chunky shapes, soft studio lighting with colorful rim lights, shallow depth of field, vertical 9:16 frame, no text, no letters, no watermark';
+const MOODS = { normal: 'with a friendly expression', triste: 'sad, droopy eyes, desaturated gray-tinted body', feliz: 'very happy, big smile, bouncing', focado: 'focused, wearing small work goggles', surpreso: 'surprised, eyes wide open' };
+
+/** Mascote: 1 imagem de referência (semente fixa por marca) + 1 imagem por cena + clipe animado sem som por cena. */
+export async function prepareMascot(script, cfg, pubDir, log = console.log) {
+  const dir = path.join(pubDir, 'story');
+  fs.mkdirSync(dir, { recursive: true });
+  if (process.env.LOCAL_IMG) {
+    script.shots.forEach((sh, i) => {
+      fs.copyFileSync(process.env.LOCAL_IMG, path.join(dir, `s${i}.jpg`)); sh.img = `story/s${i}.jpg`;
+      if (process.env.LOCAL_CLIP) { fs.copyFileSync(process.env.LOCAL_CLIP, path.join(dir, `s${i}.mp4`)); sh.clip = `story/s${i}.mp4`; }
+    });
+    return [];
+  }
+  if (!cfg?.fal) throw new Error('reel mascote precisa da FAL_KEY no servidor');
+  const key = cfg.fal, warns = [];
+  const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
+  const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
+  const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
+  const ref = await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
+  const refUrl = ref.images?.[0]?.url;
+  if (!refUrl) throw new Error('não gerou o mascote');
+  const urls = await pool(script.shots, 6, async (sh, i) => {
+    const prompt = `${CLAY}. ${sh.image_prompt}. The mascot is the character from the reference image (same shape, colors, eyes and accessory: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. Leave the top 15% and bottom 20% of the frame visually simple.`;
+    const r = await falRun(editModel, key, { prompt, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+    const url = r.images?.[0]?.url;
+    if (!url) throw new Error('sem imagem');
+    await download(url, path.join(dir, `s${i}.jpg`));
+    return url;
+  });
+  const fatal = urls.find((u) => u?.error?.fatal);
+  if (fatal) throw fatal.error;
+  urls.forEach((u, i) => {
+    if (typeof u === 'string') { script.shots[i].img = `story/s${i}.jpg`; return; }
+    console.error(`cena ${i + 1}:`, u?.error?.message);
+    const prev = script.shots.slice(0, i).reverse().find((s) => s.img);
+    if (prev) script.shots[i].img = prev.img;
+    warns.push(`cena ${i + 1} sem imagem própria`);
+  });
+  await pool(script.shots.map((_, i) => i).filter((i) => typeof urls[i] === 'string'), 7, async (i) => {
+    const sh = script.shots[i];
+    try {
+      const veo = /veo/.test(vidModel);
+      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. Claymation stop-motion feel, bouncy squash-and-stretch animation, lively camera. No speech, no text.`;
+      const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p' } : { prompt, image_url: urls[i], duration: '5' };
+      const r = await falRun(vidModel, key, body, 420000);
+      if (!r.video?.url) throw new Error('sem vídeo');
+      await download(r.video.url, path.join(dir, `s${i}.mp4`));
+      sh.clip = `story/s${i}.mp4`;
+    } catch (e) { console.error(`clipe ${i + 1}:`, e.message); warns.push(`cena ${i + 1} saiu como imagem`); }
+  });
+  log('mascote: imagens', urls.filter((u) => typeof u === 'string').length, '/', script.shots.length, 'clipes', script.shots.filter((s) => s.clip).length);
+  return warns;
+}
