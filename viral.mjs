@@ -100,3 +100,29 @@ export async function ingestTrends({ clientId, text }) {
   kvSet(`viral:${clientId}`, [...novos, ...list.filter((x) => !links.has(x.source))].slice(0, MAX));
   return { items: novos, links: items.map((x) => x.link).filter((l) => /^https?:\/\//.test(l)), costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
+
+// ---------- tema da agenda a partir dos virais ----------
+// O tema do próximo reel sai de um molde viral do cliente (o menos usado), adaptado ao que a marca vende e ao público dela.
+const Theme = z.object({ theme: z.string(), hook: z.string(), format: z.string(), why: z.string() });
+
+export async function themeFromVirals({ clientId, brandJson, kind = 'motion', onBudgetAlert }) {
+  const list = viralList(clientId);
+  if (!list.length) return null;
+  const v = [...list].sort((a, b) => (a.usedAt || 0) - (b.usedAt || 0))[0];
+  const api = makeApi(clientId, onBudgetAlert);
+  const msg = await api.parse({
+    model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 2000, output_config: { effort: 'low', format: zodOutputFormat(Theme) },
+    messages: [{ role: 'user', content:
+      `MARCA (o que ela vende e para quem):\n${brandJson}\n\nREEL VIRAL DE REFERÊNCIA (do nicho):\nAssunto: ${v.topic}\nGancho: "${v.hook}" (fórmula: ${v.hook_formula})\nPor que funciona: ${v.why_works}\n\n` +
+      `Crie o tema do PRÓXIMO reel desta marca (formato: ${kind === 'historia' ? 'mini-história animada com personagens, começo, meio e fim' : kind === 'mascote' ? 'mascote 3D explicando' : 'motion graphics explicando'}).\n` +
+      `Regras: copie o TIPO de gancho e o ângulo que fez o viral funcionar, mas o assunto tem que ser do mundo da marca (o serviço que ela vende, as dores e desejos do público dela, bastidores e resultados reais). ` +
+      `Nada genérico de tecnologia (proibido "celular x IA", "o futuro da IA" e afins). Não invente clientes, números ou prêmios da marca.\n` +
+      `theme: 1 linha concreta. hook: a 1ª frase do vídeo (pt-BR, seguindo a fórmula). format: o formato. why: 1 linha.` }],
+  });
+  check(msg, 'tema da agenda');
+  if (!msg.parsed_output) return null;
+  const all = viralList(clientId);
+  const hit = all.find((x) => x.at === v.at && x.source === v.source);
+  if (hit) { hit.usedAt = Date.now(); kvSet(`viral:${clientId}`, all); }
+  return { ...msg.parsed_output, from: v.source || v.topic, costUsd: Number(api.ctx.spent.toFixed(4)) };
+}

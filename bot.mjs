@@ -12,7 +12,7 @@ import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
-import { analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
+import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -439,7 +439,14 @@ async function ensureResearch(c, force = false) {
 
 async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only, style } = {}) {
   let idea = null;
+  const st = style ?? styleForSlot(planOf(c), replaceSlot ?? slot);
+  // 1º: tema adaptado de um viral do nicho (moldes do /tendencias e /viral); 2º: fila da pesquisa semanal
   try {
+    const brandJson = fs.readFileSync(path.join(brandDir(c.brand), 'brand.json'), 'utf8');
+    idea = await themeFromVirals({ clientId: c.id, brandJson, kind: st || 'motion' });
+    if (idea) console.log(`agenda ${c.id}: tema do viral (${idea.from}): ${idea.theme}`);
+  } catch (e) { console.error('tema do viral', c.id, e.message); }
+  if (!idea) try {
     const r = await ensureResearch(c);
     idea = r.ideas.find((x) => !x.used);
     if (idea) { idea.used = true; kvSet(`research:${c.id}`, r); }
