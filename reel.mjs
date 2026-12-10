@@ -56,7 +56,7 @@ COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
    Nunca abra com apresentação, saudação ou "hoje vou falar".
 3. ESPECÍFICO SEMPRE: nomes reais (apps, empresas, tipos de negócio), números reais (preço, minutos, estrelas, %), passos que a pessoa consegue fazer hoje. Use os FATOS PESQUISADOS abaixo quando houver. Se não tiver um dado confiável, use exemplo concreto do dia a dia ("o cliente manda áudio às 23h") em vez de inventar estatística.
 4. PROIBIDO frase genérica que caberia em qualquer vídeo: "a IA está transformando tudo", "aumente sua produtividade", "isso vai mudar sua vida", "no mundo de hoje", "revolucionar", "alavancar", "jornada", "incrível", "poderoso". Teste: se a frase sair do roteiro e o vídeo não perder informação, corte.
-5. UMA ideia por frase, 4 a 12 palavras, linguagem falada (como um áudio para um amigo). Verbos no presente, "você".
+5. FALA CORRIDA, como quem conta para um amigo num áudio (não como quem lê uma lista): uma ideia por frase, 4 a 14 palavras, mas as cenas se ligam com conectivos ("e aí", "só que", "então", "porque", "o resultado?"). Pontuação de fala: vírgula onde se respira, ponto no fim; nada de dois-pontos, reticências, barras ou parênteses. PROIBIDO ler numeração ("Etapa um:", "Passo 2:", "Primeiro:"): o número fica na tela, a fala diz "o primeiro passo é...", "depois...". Verbos no presente, "você".
 6. LOOP ABERTO: o gancho promete algo que só se resolve no fim ("e o último é o que mais uso", "o número 1 é de graça").
 7. LISTA/RANKING: cada item = NOME + o que faz por você em uma frase + um dado (tempo, dinheiro, resultado). Do menos ao mais impressionante.
 8. VIRADA no terço final: o erro que todo mundo comete x o jeito certo, ou o resultado surpreendente com número.
@@ -117,6 +117,7 @@ async function retentionPass(api, schema, r0, label, maxWords) {
         `- gancho: a 1ª fala tem número/resultado e promessa clara em até 12 palavras? Se não, troque pelo melhor dos hooks ou um melhor.\n` +
         `- profundidade: cada passo tem o COMO e um EXEMPLO concreto? Troque frases vagas por específicas.\n` +
         `- re-gancho a cada 2 ou 3 cenas; corte qualquer frase que não acrescente informação.\n` +
+        `- leia a narração em voz alta do começo ao fim: tem que soar como alguém contando, com conectivos entre as cenas e pontuação natural; nada de "Etapa um:" nem frase de lista.\n` +
         `- imagem: o prompt de imagem de cada cena mostra literalmente o que a fala daquela cena diz? Se não, reescreva o prompt.\n` +
         `- elementos na tela (heading/items/overlay) batem com a fala da cena.\n` +
         `Mantenha o mesmo formato JSON, o mesmo tema e todos os campos que já estão bons. LIMITE DURO: no máximo ${maxWords} palavras de narração no total (hoje: ${narrWords(r)}). Profundidade vem de ser específico, não de falar mais.\n\nROTEIRO:\n${JSON.stringify(r)}` }],

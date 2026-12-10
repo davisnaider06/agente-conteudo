@@ -45,7 +45,7 @@ async def edge(text, cfg, out):
     return words
 
 def fish(text, cfg, out):
-    body = {"text": text, "format": "mp3"} if cfg.get("minimal") else {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.15)}}
+    body = {"text": text, "format": "mp3"} if cfg.get("minimal") else {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.05)}}
     if cfg.get("voice"):
         body["reference_id"] = cfg["voice"]
     audio = post("https://api.fish.audio/v1/tts", {"Authorization": f"Bearer {cfg['key']}", "model": cfg.get("model") or "s2.1-pro"}, body)
@@ -114,6 +114,46 @@ async def speak(text, cfg, out, fallback=True):
     if msg not in WARN: WARN.append(msg)
     return await speak_once(text, {"provider": "edge"}, out)
 
+def silences(path):
+    import subprocess
+    err = subprocess.run(["ffmpeg", "-i", path, "-af", "silencedetect=n=-38dB:d=0.12", "-f", "null", "-"], capture_output=True, text=True).stderr
+    st = [float(x) for x in re.findall(r"silence_start: ([0-9.]+)", err)]
+    en = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", err)]
+    return list(zip(st, en))
+
+def with_stop(t):
+    t = t.strip()
+    return t if re.search(r"[.!?…]$", t) else (t[:-1] if t.endswith((",", ":", ";")) else t) + "."
+
+async def joined(scenes, cfg, outdir):
+    import subprocess
+    texts = [with_stop(s["narration"]) for s in scenes]
+    full = os.path.join(outdir, "full.mp3")
+    words = await speak(" ".join(texts), dict(cfg), full)
+    total = mp3_duration(full)
+    # fronteira estimada de cada cena = fim da última palavra dela; ajusta para a pausa real mais próxima
+    counts = [len(t.split()) for t in texts]
+    if len(words) != sum(counts): words = estimate_words(" ".join(texts), total)
+    sil = silences(full)
+    cuts, k = [0.0], 0
+    for n in counts[:-1]:
+        k += n
+        est = words[k - 1]["end"]
+        near = [(abs((a + b) / 2 - est), (a + b) / 2) for a, b in sil if abs((a + b) / 2 - est) < 0.9 and (a + b) / 2 > cuts[-1] + 0.4]
+        cuts.append(min(near)[1] if near else est + 0.05)
+    cuts.append(total)
+    res, k = [], 0
+    for i, s in enumerate(scenes):
+        a, b = cuts[i], cuts[i + 1]
+        f = os.path.join(outdir, f"scene-{i}.mp3")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", full, "-c:a", "libmp3lame", "-q:a", "3", f], check=True)
+        ws = [{"text": w["text"], "start": max(0.0, w["start"] - a), "end": max(0.05, w["end"] - a)} for w in words[k:k + counts[i]]]
+        k += counts[i]
+        if not ws: raise RuntimeError(f"cena {i} sem palavras")
+        dur = b - a
+        res.append({"audio": f"scene-{i}.mp3", "words": ws, "duration": max(float(s.get("min", 0)), dur + float(s.get("tail", 0.1)) * 0.3)})
+    return res
+
 async def main():
     samples = sys.argv[1] == "--samples"
     args = sys.argv[2:] if samples else sys.argv[1:]
@@ -132,6 +172,18 @@ async def main():
         json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
         return
     cfg = job.get("tts") or {"provider": "edge", "voice": job.get("voice")}
+    scenes = job["script"]["scenes"]
+    # narração corrida: o roteiro inteiro numa chamada só (entonação de quem conta, não de quem lê lista),
+    # depois fatiada por cena nas pausas reais do áudio. Só quando todas as cenas usam a mesma voz.
+    if len(scenes) > 1 and not any(s.get("tts") for s in scenes) and os.environ.get("TTS_JOINED") != "off":
+        try:
+            res = await joined(scenes, cfg, outdir)
+            json.dump(res, open(os.path.join(outdir, "words.json"), "w", encoding="utf-8"), ensure_ascii=False)
+            json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
+            print("tts ok (corrida)", cfg.get("provider") or "edge", [round(r["duration"], 1) for r in res])
+            return
+        except Exception as e:
+            print("narração corrida falhou, indo cena a cena:", e, file=sys.stderr)
     res = []
     for i, s in enumerate(job["script"]["scenes"]):
         f = os.path.join(outdir, f"scene-{i}.mp3")
