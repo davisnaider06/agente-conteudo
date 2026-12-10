@@ -595,6 +595,13 @@ Mande este link para ele:
 ${PUBLIC_URL}/convite/${t.invite}`);
   });
 
+  bot.command('convite', (ctx) => {
+    if (!isAdmin(ctx.chat.id) || only) return;
+    const t = loadTenants().find((x) => x.id === ctx.match.trim());
+    if (!t) return ctx.reply('Use: /convite <id> (ids em /clientes; só clientes cadastrados pelo link)');
+    ctx.reply(`Link de cadastro de ${t.name} (conectar Instagram e Telegram):\n${PUBLIC_URL}/convite/${t.invite}`);
+  });
+
   bot.command('gastos', (ctx) => {
     if (!isAdmin(ctx.chat.id)) return;
     ctx.reply(`💰 ${summary()}`);
