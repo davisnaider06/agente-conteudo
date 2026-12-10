@@ -1,0 +1,26 @@
+{
+  "name": "Davi Snaider",
+  "handle": "@davisnaider.ai",
+  "tagline": "Construindo produtos reais com IA.",
+  "promise": "Mostrar na prática como usar IA para construir produtos, automatizar trabalho e tirar ideias do papel.",
+  "positioning": "Desenvolvedor e founder que constrói produtos de forma independente usando IA como multiplicador: SaaS, agentes de IA, automações. Criador do Sova AI (crescer no TikTok Shop), da F.R.I.D.A.Y (IA pessoal agentiva) e de um agente que cria e posta conteúdo no Instagram.",
+  "audience": "Empreendedores, criadores e profissionais curiosos sobre IA que querem usar ferramentas de IA para trabalhar menos e construir mais, sem precisar ser programadores.",
+  "tone": "Direto, prático e honesto. Mostra o processo real (o que funcionou e o que deu errado), resultado concreto antes de opinião, sem hype e sem tom de coach. pt-BR.",
+  "colors": {
+    "bg": "#0C0D0F",
+    "surface": "#1A1C20",
+    "muted": "#929292",
+    "light": "#F4F4F4",
+    "accent": "#FFFFFF"
+  },
+  "fonts": {
+    "display": "Space Grotesk",
+    "body": "DM Sans",
+    "mono": "IBM Plex Mono"
+  },
+  "rules": [
+    "Fundo escuro, visual minimalista preto e branco.",
+    "Nunca inventar números ou resultados: só o que o Davi realmente fez.",
+    "Temas: IA na prática, bastidores de construir produtos com IA, agentes de IA, ferramentas e automações úteis para negócios."
+  ]
+}
