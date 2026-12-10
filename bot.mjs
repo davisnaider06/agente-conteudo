@@ -131,7 +131,7 @@ async function produce(bot, chatId, client, opts) {
     await notifyAdmins(bot, `❌ Erro no agente (${client.name}): ${e.message}`, chatId);
   } finally {
     busy.delete(client.id);
-    bot.api.deleteMessage(chatId, status.message_id).catch(() => {});
+    if (status) bot.api.deleteMessage(chatId, status.message_id).catch(() => {});
   }
 }
 
@@ -171,8 +171,9 @@ async function produceReel(bot, chatId, client, opts, only) {
     return bot.api.sendMessage(chatId, `🛑 ${e.message}`);
   }
   busy.add(key);
-  const status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
+  let status;
   try {
+    status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
     // estilo: o da agenda (plano que alterna estilos) > o do reel que está sendo ajustado > o padrão do cliente (/estilo)
     const st = opts.style ?? opts.previous?.style ?? kvGet(`style:${client.id}`);
     const kind = opts.previous?.kind ?? (st === 'historia' ? 'historia' : st === 'mascote' ? 'mascote' : 'motion');
@@ -192,13 +193,17 @@ async function produceReel(bot, chatId, client, opts, only) {
       // agenda: o cliente não aprova roteiro. O vídeo já é gerado e só a postagem pede aprovação (ou nem ela, no modo auto)
       await bot.api.sendMessage(chatId, `🎬 Preparando o reel do post de ${fmtSlot(slot)}: ${reel.title}\n${auto ? '🤖 Posto sozinho no horário.' : 'Te mando o vídeo pronto para você aprovar a postagem.'}`);
       startRender(bot, chatId, client, true).catch((e) => console.error('agenda render', e));
+    } else if (opts.fixed) {
+      // /roteiro: o texto já foi aprovado por quem escreveu, vai direto pro vídeo
+      await bot.api.sendMessage(chatId, `🎬 Gerando o vídeo (${reel.kind}): ${reel.title}\nTe mando aqui quando ficar pronto.`);
+      startRender(bot, chatId, client, true).catch((e) => console.error('roteiro render', e));
     } else await sendReelScript(bot, chatId, client, state.reels[client.id]);
     if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
     else await notifyAdmins(bot, slot ? `📅 Reel da agenda de ${client.name} (${fmtSlot(slot)}) em produção: ${reel.title}` : `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
   } catch (e) {
     console.error(e);
-    await bot.api.sendMessage(chatId, e instanceof BudgetError ? `🛑 ${e.message}` : `❌ Erro no roteiro: ${e.message}`);
-    await notifyAdmins(bot, `❌ Erro no roteiro de reel (${client.name}): ${e.message}`, chatId);
+    await bot.api.sendMessage(chatId, e instanceof BudgetError ? `🛑 ${e.message}` : `❌ Erro no roteiro: ${e.message}`).catch(() => {});
+    await notifyAdmins(bot, `❌ Erro no roteiro de reel (${client.name}): ${e.message}`, chatId).catch(() => {});
   } finally {
     busy.delete(key);
     bot.api.deleteMessage(chatId, status.message_id).catch(() => {});
@@ -676,8 +681,10 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   const runRoteiro = (ctx, c, st, txt) => {
     const fixed = parseRoteiro(txt);
     if (fixed.length < 2) return ctx.reply('Não achei as cenas. Mande uma fala por linha (o visual depois de | é opcional) e termine com: pronto');
-    ctx.reply(`📝 ${fixed.length} cenas recebidas. A fala sai exatamente assim, eu só monto o visual.`);
-    return produceReel(bot, ctx.chat.id, c, { theme: fixed[0].text, style: st === 'motion' ? 'creme' : st, fixed }, only);
+    // não espera o roteiro dentro do webhook: se algo falhar no meio, o Telegram não reenvia a mensagem (antes o reenvio do "pronto" virava carrossel)
+    ctx.reply(`📝 ${fixed.length} cenas recebidas. A fala sai exatamente assim, eu só monto o visual.`).catch(() => {});
+    produceReel(bot, ctx.chat.id, c, { theme: fixed[0].text, style: st === 'motion' ? 'creme' : st, fixed }, only)
+      .catch((e) => { console.error('roteiro', e); bot.api.sendMessage(ctx.chat.id, `❌ Erro no /roteiro: ${e.message}. Mande de novo.`).catch(() => {}); });
   };
   const ROT_HELP = 'Use:\n/roteiro mascote (ou /roteiro creme)\nDepois cole as falas, uma cena por linha, em uma ou várias mensagens. Pode pôr o visual depois de |, ex.:\nVocê sabia que dá pra vender moto pelo Instagram? | mascote segurando celular\nQuando terminar, mande: pronto\n\nTambém aceito um arquivo .txt com legenda /roteiro mascote.';
   bot.command('roteiro', (ctx) => {
@@ -1020,12 +1027,16 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       delete draft.awaitingFeedback; save();
       return produce(bot, ctx.chat.id, c, { previous: draft, feedback: ctx.message.text });
     }
+    // confirmação solta ("pronto", "ok") nunca vira tema de post
+    if (/^\s*(pronto|fim|ok|beleza|blz|sim|valeu)[.!]*\s*$/i.test(ctx.message.text)) return ctx.reply('Não tinha nada esperando confirmação. Se era um /roteiro, mande o comando de novo.');
     if (REEL_WORDS.test(ctx.message.text)) return produceReel(bot, ctx.chat.id, c, { theme: ctx.message.text }, only);
     produce(bot, ctx.chat.id, c, { theme: ctx.message.text });
   });
 
 }
 for (const { bot, only } of bots) setupBot(bot, only);
+// uma promessa rejeitada solta (ex.: rede do Telegram caiu no meio) não derruba o servidor; antes reiniciava e o Telegram reenviava a mensagem
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e?.message || e));
 
 // ---------- rotina diária: 1 sugestão por dia para clientes com auto_daily ----------
 setInterval(() => {
