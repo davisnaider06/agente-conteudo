@@ -10,6 +10,11 @@ import { viralList } from './viral.mjs';
 export const BATCH = Number(process.env.THEMES_PER_BATCH ?? 10);
 export const LOW = 2; // aprovados restantes que disparam um lote novo
 
+export const bankOf = (clientId) => kvGet(`themes:${clientId}`, null);
+export const saveBank = (clientId, bank) => kvSet(`themes:${clientId}`, bank);
+export const approvedLeft = (bank) => (bank?.items || []).filter((x) => x.status === 'ok').length;
+export const pendingCount = (bank) => (bank?.items || []).filter((x) => x.status === 'pending').length;
+
 export const THEMES_V = 2; // versão do gerador: lote antigo pendente é refeito
 const Batch = z.object({ items: z.array(z.object({
   hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(),
