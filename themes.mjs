@@ -15,7 +15,7 @@ export const saveBank = (clientId, bank) => kvSet(`themes:${clientId}`, bank);
 export const approvedLeft = (bank) => (bank?.items || []).filter((x) => x.status === 'ok').length;
 export const pendingCount = (bank) => (bank?.items || []).filter((x) => x.status === 'pending').length;
 
-export const THEMES_V = 4; // versão do gerador: lote antigo pendente é refeito
+export const THEMES_V = 5; // versão do gerador: lote antigo pendente é refeito
 const Batch = z.object({ items: z.array(z.object({
   kind: z.enum(['desafio', 'caso', 'processo', 'resultado']), hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(), value: z.string(), hook_score: z.number(), value_score: z.number(),
 })) });
@@ -80,12 +80,13 @@ export async function generateThemeBatch({ clientId, brandJson, stats = null, on
       `Campos: hook = a 1ª frase falada (curta, com o número e o prazo, tom de conquista); theme = 1 linha do que o vídeo conta; ` +
       `overlay = o elemento na tela que prova o número (ex.: "contador 0 → 1.000.000 views", "gráfico de seguidores subindo", "notificações chegando"); ` +
       `steps = 3 a 5 passos curtos do como; source = "resultado da marca" ou a URL do caso público; why = 1 linha; ` +
-      `value = o que quem assiste aprende ou leva (1 linha); hook_score e value_score = nota de 0 a 10, seja duro (gancho fraco ou valor raso = nota baixa).` }],
+      `value = o que quem assiste aprende ou leva (1 linha); hook_score e value_score = nota honesta de 0 a 10 para cada critério.` }],
   });
   check(msg, 'banco de temas');
   // só ficam os que cumprem os dois critérios (gancho forte E valor), os melhores primeiro
-  const items = (msg.parsed_output?.items || []).filter((x) => x.hook_score >= 7 && x.value_score >= 7)
-    .sort((a, b) => (b.hook_score + b.value_score) - (a.hook_score + a.value_score)).slice(0, BATCH).map((x) => ({ ...x, status: 'pending' }));
+  // (nota 7+ nos dois primeiro; completa com os melhores que tiraram 5+ nos dois, para o lote não vir vazio)
+  const all = (msg.parsed_output?.items || []).sort((a, b) => Math.min(b.hook_score, b.value_score) - Math.min(a.hook_score, a.value_score) || (b.hook_score + b.value_score) - (a.hook_score + a.value_score));
+  const items = all.filter((x) => Math.min(x.hook_score, x.value_score) >= 5).slice(0, BATCH).map((x) => ({ ...x, status: 'pending' }));
   if (!items.length) throw new Error('banco de temas: a IA não devolveu temas');
   const kept = bank.items.filter((x) => x.status !== 'pending');
   bank.items = [...kept, ...items];
