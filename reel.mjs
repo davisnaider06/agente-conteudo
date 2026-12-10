@@ -32,12 +32,59 @@ const Look = z.object({
   mascot: z.boolean(),
 });
 const Reel = z.object({
+  promise: z.string(),
+  hooks: z.array(z.string()),
   title: z.string(),
   look: Look,
   scenes: z.array(Scene),
   caption: z.string(),
   hashtags: z.array(z.string()),
 });
+
+// ---------- regras de roteiro comuns (o que separa um reel bom de um fraco) ----------
+const COPY = `COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
+1. PROMESSA: antes de tudo, defina em "promise" o que a pessoa ganha se assistir até o fim (algo concreto: uma lista, um atalho, um número, um jeito de economizar).
+2. GANCHOS: escreva 3 opções em "hooks" (até 12 palavras cada, falados em 3 segundos) e use a MELHOR como primeira fala. Fórmulas que funcionam:
+   - número + promessa: "5 repositórios do GitHub que fazem o trabalho de um time inteiro"
+   - resultado pessoal: "Eu parei de pagar 3 assinaturas com isso aqui"
+   - contraste: "Seu concorrente responde em 8 segundos. Você, em 3 horas."
+   - erro: "Pare de usar o ChatGPT assim"
+   - segredo: "Ninguém te conta isso sobre o Claude Code"
+   Nunca abra com apresentação, saudação ou "hoje vou falar".
+3. ESPECÍFICO SEMPRE: nomes reais (ferramentas, apps, repositórios, empresas), números reais (preço, minutos, estrelas, %), passos que a pessoa consegue fazer hoje. Use os FATOS PESQUISADOS abaixo quando houver. Se não tiver um dado confiável, use exemplo concreto do dia a dia ("o cliente manda áudio às 23h") em vez de inventar estatística.
+4. PROIBIDO frase genérica que caberia em qualquer vídeo: "a IA está transformando tudo", "aumente sua produtividade", "isso vai mudar sua vida", "no mundo de hoje", "revolucionar", "alavancar", "jornada", "incrível", "poderoso". Teste: se a frase sair do roteiro e o vídeo não perder informação, corte.
+5. UMA ideia por frase, 4 a 12 palavras, linguagem falada (como um áudio para um amigo). Verbos no presente, "você".
+6. LOOP ABERTO: o gancho promete algo que só se resolve no fim ("e o último é o que mais uso", "o número 1 é de graça").
+7. LISTA/RANKING: cada item = NOME + o que faz em uma frase + um dado (preço, estrelas, tempo economizado). Do menos ao mais impressionante.
+8. VIRADA no terço final: o erro que todo mundo comete x o jeito certo, ou o resultado surpreendente com número.
+9. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
+
+// pesquisa rápida antes do roteiro: fatos concretos (nomes, números, passos) com fonte. Haiku + até 3 buscas, ~US$ 0,03.
+const FACTS_MODEL = process.env.FACTS_MODEL || 'claude-haiku-5-5';
+async function researchFacts(api, brandJson, theme) {
+  if (process.env.REEL_RESEARCH === 'off') return '';
+  try {
+    const messages = [{ role: 'user', content:
+      `Você pesquisa fatos para um roteiro de reel de Instagram desta marca:\n${brandJson}\n\n` +
+      (theme ? `TEMA: "${theme}"` : 'Escolha UM tema atual e forte no nicho da marca e diga qual é na primeira linha.') +
+      `\n\nPesquise na web (no máximo 3 buscas) e entregue SÓ uma lista de 6 a 12 fatos curtos e verificados, cada um com: nome real (ferramenta, repo, empresa, pessoa), ` +
+      `número concreto (preço, estrelas, %, tempo, data) e, quando houver, um passo prático. Termine com 1 linha "ÂNGULO:" sugerindo o gancho mais forte. Nada inventado; pt-BR.` }];
+    let msg;
+    for (let i = 0; i < 4; i++) {
+      msg = await api.create({
+        model: FACTS_MODEL, max_tokens: 3000, output_config: { effort: 'low' },
+        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 3 }], messages,
+      });
+      if (msg.stop_reason !== 'pause_turn') break;
+      messages.push({ role: 'assistant', content: msg.content });
+    }
+    return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim().slice(0, 4000);
+  } catch (e) {
+    console.error('pesquisa do roteiro falhou:', e.message);
+    return '';
+  }
+}
+const factsBlock = (f) => (f ? `\n\nFATOS PESQUISADOS (use os nomes e números daqui):\n${f}` : '');
 
 const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segundos) em pt-BR.
 O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
@@ -58,14 +105,8 @@ VISUAIS (o que aparece na tela, a narração é falada por cima):
 tag: rótulo curto em caixa alta opcional (ex.: "O PROBLEMA"), ou null. highlight: 1 a 2 palavras do heading para destacar na cor da marca, ou null. stat é null fora de "stat".
 
 NARRAÇÃO: frases curtas, faladas, naturais. Escreva números por extenso quando ficarem melhores na fala ("dez horas"). Sem emoji, sem hashtags, sem siglas difíceis de ler em voz alta.
-Nada de "No mundo de hoje", "revolucionar", "jornada", "alavancar". Não invente estatística: se não tiver certeza de um número, use exemplo ilustrativo ("imagina...") em vez de dado com fonte falsa.
 
-RETENÇÃO (o que separa um reel bom de um ruim):
-- Gancho: abra com tensão ou curiosidade concreta, nunca com apresentação. Bom: "Seu concorrente responde cliente em 8 segundos. Você leva 3 horas." Ruim: "Hoje vou falar sobre IA no atendimento."
-- Cada cena entrega UMA ideia nova e termina puxando a próxima ("mas tem um detalhe...", "e o segundo erro é pior").
-- Fale com UMA pessoa ("você"), exemplos do dia a dia do público da marca, números concretos.
-- Na penúltima cena, a virada ou o resultado. Na última, o CTA específico.
-- A tela complementa a fala, não repete a frase inteira: heading curto, itens de 2 a 5 palavras.
+{{COPY}}
 
 IMAGENS (fundo da cena, com zoom lento):
 - Coloque image em 3 a 4 cenas (sempre na 1ª; nunca em "chat"). Nas outras, image = null.
@@ -86,20 +127,21 @@ LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags
 export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
+  const facts = previous ? (previous.facts || '') : await researchFacts(api, brandJson, theme);
   const msg = await api.parse({
-    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Reel) },
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Reel) },
     messages: [{ role: 'user', content:
-      `${GUIDE.replace('{{SEED}}', `prefira a paleta ${PALETTES[Math.floor(Math.random() * PALETTES.length)]} se combinar com o tema; senão escolha outra que não seja a do último vídeo`)}\n\nMARCA:\n${brandJson}\n\n` +
+      `${GUIDE.replace('{{COPY}}', COPY).replace('{{SEED}}', `prefira a paleta ${PALETTES[Math.floor(Math.random() * PALETTES.length)]} se combinar com o tema; senão escolha outra que não seja a do último vídeo`)}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) }],
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
   const r = msg.parsed_output;
   const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, facts, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 // ---------- tipo "história 3D": curta de animação estilo Pixar (referência: vídeos da Insert) ----------
@@ -169,7 +211,8 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
 
 // ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
 const Overlay = z.object({
-  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos']),
+  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos', 'notificacao', 'conversa', 'recibo']),
+  cue: z.string(),
   value: z.string(),
   items: z.array(z.string()),
 });
@@ -182,6 +225,8 @@ const MShot = z.object({
   overlay: Overlay,
 });
 const MascotReel = z.object({
+  promise: z.string(),
+  hooks: z.array(z.string()),
   title: z.string(),
   mascot: z.string(),
   palette: z.enum(PALETTES),
@@ -193,18 +238,17 @@ const MascotReel = z.object({
 
 const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de massinha/3D estilizado da marca vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
 
-ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas):
-1. Gancho com NÚMERO nos 3 primeiros segundos (ex.: "Viralizei em 1 semana", contador subindo).
-2. Método/segredo (o que fiz, nome da técnica).
-3. Como funciona (2 ou 3 cenas mostrando o processo).
-4. Resultado/bônus.
-5. Contraste (antes triste x agora feliz) — opcional.
-6. CTA encenado: "Comenta <PALAVRA> e me segue" (overlay cta).
-Total: 8 a 12 cenas de 2 a 4 segundos.
+ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas). Escolha a que serve ao tema:
+A) Método: gancho com número/resultado -> o segredo (nome da técnica/ferramenta) -> como funciona (2-3 cenas com passos reais) -> resultado com número -> contraste antes x agora -> CTA.
+B) Lista/ranking: gancho "N coisas que..." -> um bloco por item (title = nome real do item; narração = o que faz + um dado) -> o melhor por último -> CTA.
+C) App/solução para uma dor: a dor do dia a dia bem concreta (cena reconhecível, hora, valor) -> a solução (nome real) -> mostrando funcionando (notificação, conversa, recibo) -> o final surpreendente -> CTA.
+Total: 9 a 12 cenas de 2 a 4 segundos, 90 a 130 palavras de narração no total.
+
+{{COPY}}
 
 CAMPOS DE CADA CENA:
 - title: etiqueta do topo, 2 a 4 palavras em CAIXA ALTA (ex.: "VIRALIZEI EM 1 SEMANA", "ENGENHARIA REVERSA").
-- narration: 5 a 12 palavras, fala natural em primeira pessoa.
+- narration: 6 a 14 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
 - image_prompt EM INGLÊS (20 a 40 palavras): o mascote ("the mascot") fazendo algo concreto num cenário 3D de brinquedo (stage with purple lights, workshop with pegboard and tools, shelf with colorful boxes, office desk, city at night...), objetos grandes e simbólicos (giant phone, play button, charts, gears, magnifying glass). NÃO descreva a aparência do mascote. Sem texto escrito na imagem, sem marcas reais.
 - motion EM INGLÊS (10 a 25 palavras): o que o mascote faz durante o clipe e o movimento de câmera.
 - mood: emoção do mascote (triste na parte de "antes").
@@ -219,7 +263,11 @@ CAMPOS DE CADA CENA:
   - mais: explosão de ícones "+" e emojis subindo, value = texto curto do ganho (ex.: "+10h/semana"), items = 3 a 5 emojis
   - grafico: gráfico de linha subindo, value = variação (ex.: "+340%"), items = [rótulo]
   - bonecos: vários mascotes pequenos trabalhando juntos (time), value = "", items = 2 a 4 tarefas (ex.: ["PESQUISA","ESCREVE","TESTA"])
+  - notificacao: notificações caindo na tela, value = nome do app/remetente, items = 2 a 4 textos curtos de notificação (ex.: ["Pix recebido: R$ 1.250", "3 novos pedidos"])
+  - conversa: conversa de mensagens, value = nome do contato, items = 2 a 5 mensagens alternando (a 1ª é do outro, a 2ª é "eu"), até 10 palavras cada
+  - recibo: recibo/fatura imprimindo, value = total (ex.: "R$ 0,00"), items = 3 a 6 linhas "item|valor" (ex.: ["Netflix|R$ 55","Spotify|R$ 23"])
   - nenhum: value "" e items []
+  cue: UMA palavra exata da narração da cena em que o elemento deve aparecer (ex.: o número ou o nome falado); "" para aparecer no começo.
   USE OVERLAY EM QUASE TODAS AS CENAS (é o que deixa o vídeo rico), variando os tipos; o último é sempre cta.
 
 MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
@@ -231,14 +279,15 @@ LEGENDA (caption): 3 a 5 linhas com o gancho e o CTA. hashtags: 5 a 8.`;
 export async function generateMascotScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, mascot = null }) {
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
-  const guide = MASCOT_GUIDE.replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Crie o mascote agora (ele será fixo nos próximos vídeos).');
+  const facts = previous ? (previous.facts || '') : await researchFacts(api, brandJson, theme);
+  const guide = MASCOT_GUIDE.replace('{{COPY}}', COPY).replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Crie o mascote agora (ele será fixo nos próximos vídeos).');
   const msg = await api.parse({
-    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(MascotReel) },
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(MascotReel) },
     messages: [{ role: 'user', content:
       `${guide}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) }],
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
@@ -247,7 +296,7 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   r.shots = r.shots.slice(0, 12);
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, facts, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 function mascotText(r) {

@@ -274,12 +274,93 @@ function Ambient({ pal }) {
   );
 }
 
+// notificações caindo no celular (estilo iOS), uma por item
+function Notifs({ value, items, pal, dur }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const list = (items.length ? items : [value || 'Nova mensagem']).slice(0, 4);
+  return (
+    <div style={{ position: 'absolute', left: 40, right: 40, top: 220, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {list.map((t, k) => {
+        const at = 3 + Math.round(k * Math.min(14, (dur * 0.6) / list.length));
+        const s = spring({ frame: frame - at, fps, config: { damping: 13, mass: 0.6 } });
+        return <div key={k} style={{ transform: `translateY(${(1 - s) * -160}px) scale(${0.9 + s * 0.1})`, opacity: s, background: 'rgba(245,245,247,0.96)', borderRadius: 26, padding: '16px 20px', display: 'flex', gap: 14, alignItems: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>
+          <div style={{ width: 54, height: 54, borderRadius: 14, background: pal[2], display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30, flexShrink: 0 }}>{['💬', '🔔', '💸', '📈'][k % 4]}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: '"Rubik"', fontWeight: 900, fontSize: 20, color: '#111' }}><span>{value || 'Agora'}</span><span style={{ color: '#888', fontWeight: 400, fontSize: 17 }}>agora</span></div>
+            <div style={{ fontFamily: '"Rubik"', fontSize: 23, color: '#222', lineHeight: 1.2 }}>{t}</div>
+          </div>
+          <Sfx at={at} name="ding" volume={0.22} />
+        </div>;
+      })}
+    </div>
+  );
+}
+
+// conversa de mensagens: bolhas alternando (eu à direita), com "digitando..."
+function Chat({ value, items, pal, dur }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const list = items.slice(0, 5);
+  const step = Math.max(8, Math.round((dur * 0.75) / Math.max(1, list.length)));
+  return (
+    <div style={{ position: 'absolute', left: 36, right: 36, top: 200, background: 'rgba(11,20,26,0.92)', borderRadius: 28, padding: '18px 18px 22px', boxShadow: '0 14px 0 rgba(0,0,0,0.35)' }}>
+      <div style={{ fontFamily: '"Rubik"', fontWeight: 900, fontSize: 24, color: '#fff', marginBottom: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <span style={{ width: 40, height: 40, borderRadius: '50%', background: pal[2], display: 'inline-block' }} />{value || 'Conversa'}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {list.map((t, k) => {
+          const at = 2 + k * step; const me = k % 2 === 1;
+          const s = spring({ frame: frame - at, fps, config: { damping: 12, mass: 0.5 } });
+          const typing = !me && frame >= at - 8 && frame < at;
+          if (frame < at - 8) return null;
+          return <div key={k} style={{ alignSelf: me ? 'flex-end' : 'flex-start', maxWidth: '82%', transform: `scale(${typing ? 1 : 0.6 + s * 0.4})`, transformOrigin: me ? 'right bottom' : 'left bottom',
+            background: me ? '#005C4B' : '#202C33', color: '#fff', fontFamily: '"Rubik"', fontSize: 26, lineHeight: 1.25, padding: '10px 16px', borderRadius: 18 }}>
+            {typing ? '• • •' : t}
+          </div>;
+        })}
+      </div>
+      {list.map((_, k) => <Sfx key={k} at={2 + k * step} name="pop" volume={0.18} />)}
+    </div>
+  );
+}
+
+// recibo/fatura imprimindo linha por linha, total no fim
+function Receipt({ value, items, pal, dur }) {
+  const frame = useCurrentFrame();
+  const list = items.slice(0, 6);
+  const step = Math.max(5, Math.round((dur * 0.55) / Math.max(1, list.length + 1)));
+  const grow = interpolate(frame, [0, step * (list.length + 1)], [0, 1], clamp);
+  return (
+    <div style={{ position: 'absolute', left: 130, right: 130, top: 200, overflow: 'hidden', height: 120 + grow * (list.length * 46 + 90) }}>
+      <div style={{ background: '#FBFAF5', padding: '22px 26px', fontFamily: '"Courier New", monospace', color: '#111', boxShadow: '0 12px 0 rgba(0,0,0,0.35)', clipPath: 'polygon(0 0,100% 0,100% 100%,95% 98%,90% 100%,85% 98%,80% 100%,75% 98%,70% 100%,65% 98%,60% 100%,55% 98%,50% 100%,45% 98%,40% 100%,35% 98%,30% 100%,25% 98%,20% 100%,15% 98%,10% 100%,5% 98%,0 100%)' }}>
+        <div style={{ textAlign: 'center', fontWeight: 900, fontSize: 24, borderBottom: '2px dashed #111', paddingBottom: 10, marginBottom: 10 }}>RECIBO</div>
+        {list.map((t, k) => {
+          const [a, b] = String(t).split('|');
+          return <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 23, height: 46, alignItems: 'center', opacity: frame >= step * (k + 1) ? 1 : 0 }}>
+            <span>{a}</span><span>{b || ''}</span><Sfx at={step * (k + 1)} name="tick" volume={0.2} /></div>;
+        })}
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 28, fontWeight: 900, borderTop: '2px dashed #111', paddingTop: 10, marginTop: 6, color: pal[2] === '#fff' ? '#111' : '#111' }}>
+          <span>TOTAL</span><span>{value}</span></div>
+      </div>
+      <Sfx at={step * (list.length + 1)} name="ding" volume={0.3} />
+    </div>
+  );
+}
+
+// acha o instante da palavra-gatilho na fala (sem acento/caixa; aceita prefixo)
+const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+function cueFrame(cue, words, fps) {
+  const c = norm(cue); if (!c || !words?.length) return 0;
+  const w = words.find((x) => norm(x.text) === c) || words.find((x) => { const n = norm(x.text); return n.length > 2 && (n.startsWith(c) || c.startsWith(n)); });
+  return w ? Math.max(0, Math.round(w.start * fps) - 2) : 0;
+}
+
 function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img }) {
   const frame = useCurrentFrame();
   const punch = interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
   const k = frame / Math.max(dur, 1);
   const o = sh.overlay || {};
   const clipFrames = (sh.dur || 4) * 30;
+  const { fps } = useVideoConfig();
+  const cf = o.type === 'cta' ? 0 : Math.min(cueFrame(o.cue, a.words, fps), Math.max(0, dur - 45));
   return (
     <AbsoluteFill style={{ background: '#000' }}>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
@@ -290,16 +371,21 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img }) {
       </AbsoluteFill>
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 75%, rgba(0,0,0,0.4) 100%)' }} />
       <Ambient pal={pal} />
+      <Sequence from={cf} layout="none">
       {o.type === 'contador' ? <Counter value={o.value} label={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'barras' ? <Bars items={o.items || []} pal={pal} /> : null}
-      {o.type === 'camadas' ? <Layers items={o.items || []} pal={pal} dur={dur} /> : null}
+      {o.type === 'camadas' ? <Layers items={o.items || []} pal={pal} dur={dur - cf} /> : null}
       {o.type === 'celular' ? <Phone value={o.value} pal={pal} /> : null}
-      {o.type === 'cta' ? <Cta value={o.value} handle={o.items?.[0] || handle} pal={pal} dur={dur} /> : null}
+      {o.type === 'cta' ? <Cta value={o.value} handle={o.items?.[0] || handle} pal={pal} dur={dur - cf} /> : null}
       {o.type === 'estrelas' ? <Stars value={o.value} repo={o.items?.[0]} pal={pal} /> : null}
-      {o.type === 'repo' ? <Repo value={o.value} items={o.items || []} pal={pal} dur={dur} /> : null}
+      {o.type === 'repo' ? <Repo value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
       {o.type === 'mais' ? <Plus value={o.value} items={o.items || []} pal={pal} /> : null}
       {o.type === 'grafico' ? <Chart value={o.value} label={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'bonecos' ? <Team items={o.items || []} pal={pal} img={img} /> : null}
+      {o.type === 'notificacao' ? <Notifs value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
+      {o.type === 'conversa' ? <Chat value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
+      {o.type === 'recibo' ? <Receipt value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
+      </Sequence>
       <TitleTag text={sh.title} isNew={isNewTitle} />
       <WordPlate words={a.words} pal={pal} />
       {i > 0 ? <Sfx name="whoosh" volume={0.18} /> : null}
