@@ -50,7 +50,7 @@ try {
   if (job.mode === 'viral') {
     // análise de viral: transcrição + cortes + quadros; o Claude analisa no servidor
     try {
-      execFileSync('pip', ['install', '-q', 'faster-whisper==1.1.1', 'yt-dlp'], { stdio: 'inherit' });
+      execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0', 'yt-dlp'], { stdio: 'inherit' });
       const out = path.join(ROOT, 'out', 'viral.json');
       fs.mkdirSync(path.dirname(out), { recursive: true });
       execFileSync('python3', [path.join(ROOT, 'scripts', 'viral.py'), job.video, out, job.link ? 'link' : 'file'], { stdio: 'inherit' });
