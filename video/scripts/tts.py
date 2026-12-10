@@ -71,8 +71,49 @@ def fish(text, cfg, out):
     open(out, "wb").write(audio)
     return estimate_words(text, mp3_duration(out))
 
+def get_json(url, key):
+    req = urllib.request.Request(url, headers={"xi-api-key": key})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+def eleven_pick(cfg):
+    """Sem ELEVEN_VOICE_ID: escolhe a voz brasileira mais usada da biblioteca (narração, masculina) e põe na conta.
+    Plano grátis não usa voz da biblioteca pela API: aí cai numa voz pronta (premade), que fala PT no multilingual."""
+    key = cfg["key"]
+    try:
+        mine = get_json("https://api.elevenlabs.io/v1/voices", key).get("voices", [])
+        own = [v for v in mine if v.get("category") in ("cloned", "professional", "generated") and re.search(r"portug|brazil|pt", json.dumps(v.get("labels") or {}) + (v.get("name") or ""), re.I)]
+        if own: return own[0]["voice_id"], own[0]["name"]
+    except Exception as e:
+        mine = []; print("eleven: lista de vozes falhou", e, file=sys.stderr)
+    for q in ("&gender=male&use_cases=narrative_story", "&use_cases=social_media", ""):
+        try:
+            sh = get_json(f"https://api.elevenlabs.io/v1/shared-voices?page_size=5&language=pt&accent=brazilian&sort=usage_character_count_1y{q}", key).get("voices", [])
+        except Exception as e:
+            print("eleven: busca na biblioteca falhou", e, file=sys.stderr); sh = []
+        for v in sh:
+            try:
+                if not any(m["voice_id"] == v["voice_id"] for m in mine):
+                    post(f"https://api.elevenlabs.io/v1/voices/add/{v['public_owner_id']}/{v['voice_id']}", {"xi-api-key": key}, {"new_name": v["name"][:40]})
+                post(f"https://api.elevenlabs.io/v1/text-to-speech/{v['voice_id']}?output_format=mp3_44100_128", {"xi-api-key": key}, {"text": "Teste.", "model_id": cfg.get("model") or "eleven_multilingual_v2"})
+                return v["voice_id"], f"{v['name']} (biblioteca, PT-BR)"
+            except Exception as e:
+                print("eleven: voz da biblioteca recusada", v.get("name"), str(e)[:200], file=sys.stderr)
+                if re.search(r"HTTP 40[12]", str(e)): break  # plano grátis/sem permissão: não adianta tentar outras
+        else:
+            continue
+        break
+    pre = {v["name"].split(" ")[0]: v["voice_id"] for v in mine if v.get("category") == "premade"}
+    for n in ("Liam", "Brian", "Will", "Chris", "Eric", "Adam", "George"):
+        if n in pre: return pre[n], f"{n} (voz pronta do ElevenLabs)"
+    return "JBFqnCBsd6RMkjVDRZzb", "George (voz pronta do ElevenLabs)"
+
 def eleven(text, cfg, out):
-    voice = cfg.get("voice") or "JBFqnCBsd6RMkjVDRZzb"
+    if not cfg.get("voice"):
+        cfg["voice"], name = eleven_pick(cfg)
+        print("eleven: voz escolhida", name, cfg["voice"])
+        WARN.append(f"Voz ElevenLabs escolhida: {name}, id {cfg['voice']}. Para fixar: ELEVEN_VOICE_ID no Render ou /voz eleven <id>")
+    voice = cfg["voice"]
     res = json.loads(post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128",
                           {"xi-api-key": cfg["key"]}, {"text": text, "model_id": cfg.get("model") or "eleven_multilingual_v2", "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "speed": float(cfg.get("speed") or 1.12)}}))
     open(out, "wb").write(base64.b64decode(res["audio_base64"]))
