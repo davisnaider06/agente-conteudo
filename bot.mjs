@@ -237,7 +237,7 @@ async function sendReelVideo(client, reel, buf) {
   const bot = botFor(reel.only);
   if (reel.auto && reel.slot) { // agenda automática: sem botões, posta sozinho no horário
     await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
-    if (reel.slot - 15 * 60e3 > Date.now()) {
+    if (reel.slot - 5 * 60e3 > Date.now()) {
       reel.status = 'scheduled'; reel.scheduledBy = reel.chatId; save();
       return bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n🤖 Posto sozinho ${fmtSlot(reel.slot)}.`, { reply_markup: new InlineKeyboard().text('📤 Postar agora', `rpub:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`) });
     }
@@ -459,7 +459,7 @@ async function agendaTick() {
       // agenda: render que falhou (ou roteiro ajustado) gera o vídeo sozinho, até 2 tentativas
       if (reel?.slot && reel.status === 'script' && (reel.renders ?? 0) < 2 && now < reel.slot + 3600e3) { await startRender(b, reel.chatId, c, true); continue; }
       if (reel?.slot) {
-        if (reel.status === 'scheduled' && now >= reel.slot - 15 * 60e3 && (!reel.failedAt || now - reel.failedAt > 50 * 60e3)) {
+        if (reel.status === 'scheduled' && now >= reel.slot - 4 * 60e3 && (!reel.failedAt || now - reel.failedAt > 20 * 60e3)) {
           await publishReelFor(b, reel.scheduledBy || reel.chatId, c);
         } else if (['script', 'ready'].includes(reel.status) && now > reel.slot + 3 * 3600e3) {
           state.doneSlots[c.id] = Math.max(state.doneSlots[c.id] ?? 0, reel.slot);
@@ -938,7 +938,7 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 // agenda: roda a cada 5 min enquanto o servidor está acordado (o /cron acorda ele de hora em hora)
-setInterval(tickSoon, 5 * 60 * 1000);
+setInterval(tickSoon, 61 * 1000); // a cada minuto: posta perto do horário exato
 setTimeout(tickSoon, 30e3);
 console.log('Agenda:\n' + agendaStatus());
 
