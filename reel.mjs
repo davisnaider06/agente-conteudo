@@ -134,6 +134,7 @@ const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segun
 O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
 
 ESTRUTURA: 8 a 10 cenas curtas (ritmo rápido, a tela muda a cada 2 a 4 segundos). Cada cena tem uma narração de 8 a 14 palavras (o total do vídeo deve somar 95 a 120 palavras, NUNCA mais de 125: vídeo de 40 a 50 s).
+NADA de lista genérica de dicas: o vídeo conta UM resultado concreto (quem, quanto, em quanto tempo) e destrincha como chegou nele. Varie a sequência de telas entre vídeos (não repita sempre gancho, número, chat, checklist na mesma ordem); escolha a ordem que conta melhor essa história.
 1ª cena: visual "hook", gancho forte nos 3 primeiros segundos (número, contraste ou promessa concreta). heading de no máximo 8 palavras.
 Meio: alterne visuais. Use pelo menos 3 tipos diferentes entre "stat", "chat", "list", "steps", "compare".
 Última cena: visual "cta", pergunta ou ação específica ("Comente AGENTE"), nunca "siga para mais dicas".
@@ -300,22 +301,25 @@ const MascotReel = z.object({
   hashtags: z.array(z.string()),
 });
 
-const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de massinha/3D estilizado da marca vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
+const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de brinquedo 3D (bloco laranja impresso em 3D) vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
 
-ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas). Escolha a que serve ao tema:
-A) Método: gancho com número/resultado -> o segredo (nome da técnica/ferramenta) -> como funciona (2-3 cenas com passos reais) -> resultado com número -> contraste antes x agora -> CTA.
-B) Lista/ranking: gancho "N coisas que..." -> um bloco por item (title = nome real do item; narração = o que faz + um dado) -> o melhor por último -> CTA.
-C) App/solução para uma dor: a dor do dia a dia bem concreta (cena reconhecível, hora, valor) -> a solução (nome real) -> mostrando funcionando (notificação, conversa, recibo) -> o final surpreendente -> CTA.
+ESTRUTURA: o mascote conta, em primeira pessoa, UMA virada que ele viveu, como um amigo contando um resultado (nunca lista genérica de dicas):
+1) GANCHO DE RESULTADO (cenas 1-2): o resultado concreto com número e prazo, ou o antes x depois chocante ("Eu fechei 4 clientes com UM vídeo de 30 segundos").
+2) O PROBLEMA que ele tinha (cenas 3-4): a dor concreta e reconhecível do público da marca (hora, valor, situação real).
+3) A VIRADA (cenas 5-8): o que ele fez de diferente, destrinchado em 2 ou 3 movimentos concretos com exemplo (o quê + como). Re-gancho no meio ("e foi aqui que mudou tudo").
+4) A PROVA (cenas 9-10): o resultado de novo, maior e com número.
+5) CTA (última): "Comenta PALAVRA que eu te mando X".
+Cada cena continua a frase da anterior: lida em sequência, a narração inteira é UMA história com começo, meio e fim.
 Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 65 a 85 palavras de narração no total, vídeo de 25 a 32 segundos.
 
 {{COPY}}
 
 CAMPOS DE CADA CENA:
 - title: etiqueta do topo, 2 a 4 palavras (ex.: "VIRALIZEI EM 1 SEMANA", "5 · claude-code-setup"). No look "arcade" escreva em minúsculas e marque UMA palavra com asteriscos para destacar em itálico colorido (ex.: "os 5 *plugins*", "corta a *enrolação*"); no "oficina" use CAIXA ALTA sem asteriscos.
-- narration: 5 a 9 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
-- image_prompt EM INGLÊS (20 a 40 palavras): a TRADUÇÃO VISUAL LITERAL da narração DESTA cena. Quem assistir sem som precisa entender o que está sendo dito. Ex.: narração "postei 30 vídeos em 30 dias" -> "the mascot pinning 30 tiny glowing phone screens onto a giant wall calendar"; narração "o Claude escreveu o roteiro" -> "the mascot reading a long paper script that prints out of a friendly orange computer". Proibido objeto aleatório ou decorativo que não tenha a ver com a frase. SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
+- narration: 5 a 9 palavras, fala corrida em primeira pessoa que CONTINUA a frase da cena anterior, com informação concreta (nome, número ou passo).
+- image_prompt EM INGLÊS (20 a 40 palavras): a TRADUÇÃO VISUAL LITERAL da narração DESTA cena, SIMPLES de entender em 1 segundo: o mascote + UM objeto grande que É a palavra principal da fala (se fala de "4 clientes", 4 bonequinhos-cliente de brinquedo na frente dele; se fala de "vídeo de 30 segundos", um celular gigante com um relógio marcando 30). Se a ideia for abstrata, coloque a palavra-chave escrita num objeto 3D (placa, etiqueta, tela) dentro da cena. Quem assistir sem som precisa entender o que está sendo dito. Ex.: narração "postei 30 vídeos em 30 dias" -> "the mascot pinning 30 tiny glowing phone screens onto a giant wall calendar"; narração "o Claude escreveu o roteiro" -> "the mascot reading a long paper script that prints out of a friendly orange computer". Proibido objeto aleatório ou decorativo que não tenha a ver com a frase. SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
 - ENQUADRAMENTO (como nas referências que o cliente aprovou): o mascote é GRANDE na tela, ocupando 40% a 60% da altura do quadro, perto da câmera. Use medium shot e close-up em quase todas as cenas; no máximo 2 wide shots no vídeo inteiro. Sempre exatamente UM mascote na imagem (nunca duplicado, nunca vários; a exceção é o overlay "bonecos"). No máximo 1 ou 2 objetos grandes e simples por cena, perto do mascote; nada de palco enorme vazio nem objetos minúsculos. Comece o image_prompt pelo enquadramento (ex.: "Medium close-up, the mascot fills the lower half of the frame, ...").
-- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan). UMA ação por clipe, com antecipação (se prepara antes do gesto) e exagero cartoon (squash and stretch). Alterne a câmera entre cenas; whip pan na virada de bloco.
+- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe com o objeto da cena (empurra, aponta, pula em cima, carrega) e um movimento de câmera (push in, orbit, dolly). Ele é um brinquedo RÍGIDO: anda, pula, gira e mexe os bracinhos, sem dobrar nem esticar o corpo. Alterne a câmera entre cenas.
 - mood: emoção do mascote (triste na parte de "antes").
 - overlay: elemento gráfico por cima do vídeo:
   - contador: value = número final (ex.: "2400000"), items = [rótulo curto, ex.: "VIEWS"]

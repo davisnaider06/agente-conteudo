@@ -205,9 +205,10 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 // ---------- tipo "mascote 3D" ----------
 const CLAY = 'Cute 3D toy animation render (matte 3D-printed plastic toy look, crisp blocky edges), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
 // trava de identidade: o boneco não pode virar bicho nem ganhar partes novas
-const LOCK = 'Exactly ONE mascot in the image, never duplicated. It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth unless smiling simply; do not add, remove or change body parts; same size proportions as the reference.';
-const NEG = 'two mascots, duplicate character, dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
-const MOODS = { normal: 'with a friendly expression', triste: 'sad, droopy eyes, desaturated gray-tinted body', feliz: 'very happy, big smile, bouncing', focado: 'focused, wearing small work goggles', surpreso: 'surprised, eyes wide open' };
+const LOCK = 'Exactly ONE mascot in the image, never duplicated. It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth, no eyebrows; do not add, remove or change body parts; same size proportions as the reference.';
+const NEG = 'bending body, stretching, squash, rubbery, changing shape, mouth appearing, two mascots, duplicate character, dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
+// o boneco é um brinquedo rígido: o humor muda só a POSE (nunca cor, acessório ou formato, que faziam o boneco variar de take em take)
+const MOODS = { normal: 'standing in a relaxed pose', triste: 'slightly tilted forward, arms down, looking at the floor', feliz: 'hopping up with both arms raised', focado: 'leaning toward the object, arms reaching it', surpreso: 'jumping back slightly, arms up' };
 
 /** Mascote: 1 imagem de referência (semente fixa por marca) + 1 imagem por cena + clipe animado sem som por cena. */
 export async function prepareMascot(script, cfg, pubDir, log = console.log) {
@@ -238,11 +239,14 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     } catch (e) { if (e.fatal && !/ 422:/.test(e.message)) throw e; console.error('mestre 3D:', e.message); }
   }
   const set = script.set ? `Setting (same set in every shot): ${script.set}.` : '';
-  const urls = await pool(script.shots, 6, async (sh, i) => {
-    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is EXACTLY the 3D character from the reference images (identical shape, colors, eyes, arms and legs: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
+  // trava de identidade: a 1ª cena sai das fotos; as outras recebem as fotos + a 1ª cena pronta (o mesmo boneco já renderizado no set)
+  let anchor = null;
+  const sceneImg = async (sh, i) => {
+    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is the SAME physical toy as in the reference photo: a rigid orange plastic toy with a box body wider than tall (about 1.4 to 1), two small black vertical rectangle eyes, two square block arms on the sides and four short square legs (${script.mascot}). Copy its exact proportions and eyes${anchor ? '; it must look identical to the mascot in the second reference image' : ''}. Pose: ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
     const file = path.join(dir, `s${i}.jpg`);
     for (let t = 0; t < 2; t++) {
-      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: script.mascotRefs?.length ? script.mascotRefs : origRef ? [refUrl, origRef] : [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+      const base = script.mascotRefs?.length ? script.mascotRefs.slice(0, 1) : origRef ? [refUrl, origRef] : [refUrl];
+      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: anchor ? [...base, anchor] : base, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
       const url = r.images?.[0]?.url;
       if (!url) throw new Error('sem imagem');
       await download(url, file);
@@ -252,7 +256,11 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     }
     coverVertical(file);
     return dataUri(file); // o Veo recebe a versão já vertical
-  });
+  };
+  let first;
+  try { first = await sceneImg(script.shots[0], 0); if (typeof first === 'string') anchor = first; } catch (e) { first = { error: e }; if (e.fatal) throw e; }
+  const rest = await pool(script.shots.slice(1), 6, (sh, k) => sceneImg(sh, k + 1));
+  const urls = [first, ...rest];
   const fatal = urls.find((u) => u?.error?.fatal);
   if (fatal) throw fatal.error;
   urls.forEach((u, i) => {
@@ -266,7 +274,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const sh = script.shots[i];
     try {
       const veo = /veo/.test(vidModel);
-      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot keeps exactly the same blocky body, eyes, arms and legs during the whole clip; it never transforms into another creature. Claymation stop-motion feel. Animation principles: a small anticipation before each gesture, squash and stretch that keeps the same volume, overshoot and settle, follow-through on arms. One clear action per clip. Camera never static: slow ~4% push-in, or a quick whip pan at the start. No speech, no new text.`;
+      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot is a RIGID plastic toy animated like stop-motion: it hops, tilts, turns, waddles on its four legs and swings its block arms, with a small anticipation before the move and a little settle after it. Its box body NEVER bends, stretches, squashes, melts or changes proportions, eyes stay the same black rectangles, no new body parts. One clear action per clip. Camera never static: slow ~4% push-in, or a quick whip pan at the start. No speech, no new text.`;
       const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p', negative_prompt: NEG } : { prompt, image_url: urls[i], duration: '5' };
       const r = await falRun(vidModel, key, body, 420000);
       if (!r.video?.url) throw new Error('sem vídeo');

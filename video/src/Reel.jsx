@@ -13,6 +13,8 @@ let STYLE = 'tech';
 const CREME = { bg: '#F3EEE3', surface: '#FFFFFF', muted: '#6B6B6B', light: '#141414' };
 const ease = Easing.bezier(0.33, 1, 0.68, 1);
 let BG = 'pontos';
+// variação de layout por vídeo (dentro do creme): 0, 1 ou 2, sai do título do roteiro, para cada vídeo ter outra cara
+let VAR = 0;
 // paletas escolhidas pelo roteiro (look.palette): bg, surface, muted, light = texto, accent
 const PALETTES = {
   neon_roxo: ['#0E0620', '#1C1035', '#9B8BC4', '#F6F0FF', '#B44CFF'],
@@ -290,9 +292,9 @@ function Hook({ s, brand }) {
   const words = (s.heading || '').split(' ');
   const hiWords = (s.highlight || '').toLowerCase().split(' ');
   return (
-    <div style={{ position: 'absolute', top: 220, left: 52, right: 52 }}>
+    <div style={{ position: 'absolute', top: [220, 330, 170][VAR], left: 52, right: 52, textAlign: VAR === 1 ? 'center' : 'left' }}>
       <div style={{ opacity: pop(frame, fps, 15), marginBottom: 34 }}><Tag brand={brand}>{s.tag || brand.name}</Tag></div>
-      <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 84, lineHeight: 1.02, color: c.light, letterSpacing: -1.5 }}>
+      <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: [84, 92, 100][VAR], lineHeight: 1.02, color: c.light, letterSpacing: -1.5 }}>
         {words.map((w, i) => {
           const p = pop(frame, fps, 4 + i * 3);
           const hot = s.highlight && hiWords.includes(w.toLowerCase().replace(/[.,!?]/g, ''));
@@ -313,8 +315,8 @@ function List({ s, brand, dur, numbered }) {
   const enter = pop(frame, fps);
   const ats = items.map((_, k) => itemAt(k, items.length, dur));
   return (
-    <div style={{ position: 'absolute', top: 196, left: 44, right: 44, opacity: enter, transform: `translateY(${(1 - enter) * 60}px)` }}>
-      <Card c={c}>
+    <div style={{ position: 'absolute', top: VAR === 2 ? 260 : 196, left: 44, right: 44, opacity: enter, transform: `translateY(${(1 - enter) * 60}px)` }}>
+      <Card c={c} style={VAR === 1 ? { background: 'transparent', border: 'none', boxShadow: 'none', padding: 8 } : VAR === 2 ? { transform: 'rotate(-1.5deg)' } : undefined}>
         <WinBar c={c} title={(s.tag || (numbered ? 'passo-a-passo' : 'checklist')).toLowerCase()} />
         <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 46, color: c.light, lineHeight: 1.1, marginBottom: 22 }}><Hi text={s.heading} hi={s.highlight} color={c.accent} underline frame={frame} /></div>
         <div style={{ position: 'relative' }}>
@@ -355,6 +357,14 @@ function Stat({ s, brand, dur }) {
   return (
     <div style={{ position: 'absolute', top: 170, left: 0, right: 0, textAlign: 'center', opacity: enter }}>
       <Tag brand={brand}>{s.tag || 'dado'}</Tag>
+      {VAR === 1 ? (
+        <div style={{ margin: '40px 50px 30px' }}>
+          <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: num.length > 5 ? 170 : 240, color: c.light, letterSpacing: -6, lineHeight: 1, transform: `scale(${interpolate(frame, [0, 4, 8, end, end + 5, end + 14], [1, 0.92, 1, 1, 1.11, 1], clamp)})` }}>{num}</div>
+          <div style={{ height: 26, borderRadius: 13, border: `3px solid ${c.light}`, marginTop: 24, overflow: 'hidden', background: c.surface }}>
+            <div style={{ width: `${pct * k * 100}%`, height: '100%', background: c.accent }} />
+          </div>
+        </div>
+      ) : (
       <div style={{ position: 'relative', width: 500, height: 500, margin: '10px auto 0' }}>
         <svg width="500" height="500" viewBox="0 0 500 500" style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}>
           <circle cx="250" cy="250" r={R} stroke={`${c.light}14`} strokeWidth="14" fill="none" />
@@ -362,6 +372,7 @@ function Stat({ s, brand, dur }) {
         </svg>
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: f.display, fontWeight: 700, fontSize: num.length > 5 ? 120 : 170, color: c.light, letterSpacing: -4, transform: `scale(${interpolate(frame, [0, 4, 8, end, end + 5, end + 14], [1, 0.92, 1, 1, 1.11, 1], clamp)})` }}>{num}</div>
       </div>
+      )}
       <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 44, color: c.light, lineHeight: 1.15, padding: '0 50px', marginTop: -20, opacity: pop(frame, fps, 18) }}><Hi text={s.heading} hi={s.highlight} color={c.accent} /></div>
       {s.items[0] ? <div style={{ fontFamily: f.mono, fontSize: 20, color: c.muted, marginTop: 14, opacity: pop(frame, fps, 30) }}>{s.items[0]}</div> : null}
       <Sfx at={end} name="ding" volume={0.35} />
@@ -616,6 +627,7 @@ export function Reel({ script, brand: rawBrand, audio, music }) {
   const look = rawBrand.look;
   BG = STYLE !== 'creme' && look?.background ? look.background : 'pontos';
   const pal = STYLE !== 'creme' && look && PALETTES[look.palette];
+  VAR = [...(script.title || '')].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
   const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: '#FF6A1A' } } // creme aprovado: laranja fixo para todos os clientes
     : pal ? { ...rawBrand, colors: { bg: pal[0], surface: pal[1], muted: pal[2], light: pal[3], accent: pal[4] }, fonts: { ...rawBrand.fonts, display: look.font || rawBrand.fonts.display }, mascot: look.mascot === false ? false : rawBrand.mascot }
     : rawBrand;
