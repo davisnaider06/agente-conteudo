@@ -458,7 +458,7 @@ export function Mascote({ script, brand, audio, music }) {
   return (
     <AbsoluteFill style={{ background: '#000', overflow: 'hidden' }}>
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
-      {script.render3d ? <World3D starts={starts} moods={script.shots.map((sh) => sh.mood)} props={script.shots.map((sh, i) => {
+      {script.render3d ? <World3D look={script.look} starts={starts} moods={script.shots.map((sh) => sh.mood)} props={script.shots.map((sh, i) => {
         const o = sh.overlay || {};
         const cf = Math.min(cueFrame(o.cue, audio[i].words, fps), Math.max(0, durs[i] - 45));
         return { type: o.type, value: o.value, items: o.items, at: starts[i] + cf, end: starts[i] + durs[i] };

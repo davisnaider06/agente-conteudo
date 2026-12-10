@@ -191,19 +191,79 @@ function Layers3D({ items, local, len, fps }) {
     </group>
   );
 }
-export const PROPS_3D = ['contador', 'celular', 'camadas'];
+export const PROPS_3D = ['contador', 'celular', 'camadas', 'ranking'];
 function Prop({ p, frame, fps, sp }) {
   if (!p || !PROPS_3D.includes(p.type) || frame < p.at || frame >= p.end) return null;
   const local = frame - p.at;
   const s = spring({ frame: local, fps, config: { damping: 12, mass: 0.7 } });
   const bob = Math.sin(local / 14) * 0.04;
   // fica ATRÁS e acima do boneco (como na referência), um pouco para o lado
+  if (p.type === 'ranking') return <group position={[sp[0] + 0.2, 2.55 + bob, sp[1] - 1.6]} scale={0.72}><Rank3D value={p.value} name={p.items?.[0]} local={local} fps={fps} /></group>;
   const pos = p.type === 'celular' ? [sp[0] + 0.95, 1.5 + bob, sp[1] - 0.9] : p.type === 'contador' ? [sp[0] + 0.2, 2.45 + bob, sp[1] - 1.2] : [sp[0] + 0.3, 2.55 + bob, sp[1] - 1.6];
   return (
     <group position={pos} scale={0.2 + s * 0.8} rotation={[0, (1 - s) * -0.6 - 0.12, (1 - s) * 0.2]}>
       {p.type === 'contador' ? <Counter3D value={p.value} label={p.items?.[0]} local={local} fps={fps} /> : null}
       {p.type === 'celular' ? <Phone3D value={p.value} /> : null}
       {p.type === 'camadas' ? <Layers3D items={p.items || []} local={local} len={p.end - p.at} fps={fps} /> : null}
+    </group>
+  );
+}
+
+
+// ---------- fliperama neon (molde ranking, ref. DfxCR6wBHIP) ----------
+const NEON = ['#19e6ff', '#ff2fa8', '#ffd21f', '#7b4bff', '#2cff8f'];
+const hazard = () => canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#1b1d22'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#2a2d33'; for (let x = 0; x < w; x += 64) g.fillRect(x, 0, 2, h); for (let y = 0; y < h; y += 64) g.fillRect(0, y, w, 2);
+}, [8, 8]);
+const tiles = (seed) => canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#0c0f16'; g.fillRect(0, 0, w, h);
+  const c = NEON[seed % NEON.length];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) { g.fillStyle = (x * 7 + y * 3 + seed) % 5 ? c : '#ffffff'; g.globalAlpha = 0.5 + ((x + y + seed) % 3) * 0.2; g.fillRect(18 + x * 38, 18 + y * 38, 30, 30); }
+  g.globalAlpha = 1;
+});
+function Arcade() {
+  const tex = useMemo(() => ({ floor: hazard(), t: [0, 1, 2, 3, 4, 5].map(tiles) }), []);
+  const cells = [];
+  for (let r = 0; r < 3; r++) for (let c = -2; c <= 2; c++) cells.push([c, r]);
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow><planeGeometry args={[30, 30]} /><meshStandardMaterial map={tex.floor} roughness={0.6} metalness={0.2} /></mesh>
+      {/* faixa amarela e preta na frente da parede */}
+      {Array.from({ length: 16 }, (_, k) => (
+        <mesh key={k} position={[-6 + k * 0.8, 0.02, -1.9]} rotation={[-Math.PI / 2, 0, 0.6]}><planeGeometry args={[0.35, 0.9]} /><meshStandardMaterial color={k % 2 ? '#111' : '#ffd21f'} /></mesh>
+      ))}
+      {/* parede de caixas com moldura neon */}
+      {cells.map(([c, r], k) => (
+        <group key={k} position={[c * 1.9, 0.95 + r * 1.9, -3]}>
+          <mesh receiveShadow><boxGeometry args={[1.8, 1.8, 0.6]} /><meshStandardMaterial color="#141823" roughness={0.7} /></mesh>
+          <mesh position={[0, 0, 0.31]}><planeGeometry args={[1.45, 1.45]} /><meshStandardMaterial map={tex.t[k % 6]} emissive="#ffffff" emissiveMap={tex.t[k % 6]} emissiveIntensity={0.6} /></mesh>
+          {[[0, 0.86, 1.8, 0.07], [0, -0.86, 1.8, 0.07], [0.86, 0, 0.07, 1.8], [-0.86, 0, 0.07, 1.8]].map(([x, y, w, h], j) => (
+            <mesh key={j} position={[x, y, 0.32]}><planeGeometry args={[w, h]} /><meshStandardMaterial color={NEON[(k + 1) % NEON.length]} emissive={NEON[(k + 1) % NEON.length]} emissiveIntensity={2.2} /></mesh>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+function Rank3D({ value, name, local, fps }) {
+  const s = spring({ frame: local, fps, config: { damping: 10, mass: 0.6 } });
+  const disc = useTex(512, 512, value, (g, w, h) => {
+    g.fillStyle = '#0d0f14'; g.beginPath(); g.arc(w / 2, h / 2, 250, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#19e6ff'; g.lineWidth = 26; g.beginPath(); g.arc(w / 2, h / 2, 215, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff'; g.font = `bold 300px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(value || '1').slice(0, 2), w / 2, h / 2 + 14);
+  });
+  const plate = useTex(512, 128, name || '', (g, w, h) => {
+    g.fillStyle = '#ffd21f'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const txt = String(name || '').toUpperCase().slice(0, 18); let fs = 64; g.font = `bold ${fs}px ${FONT}`;
+    while (fs > 24 && g.measureText(txt).width > w - 40) { fs -= 4; g.font = `bold ${fs}px ${FONT}`; } // cabe na plaquinha
+    g.fillText(txt, w / 2, h / 2 + 2);
+  });
+  return (
+    <group rotation={[0, (1 - s) * Math.PI * 2, 0]}>
+      <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[1.0, 1.0, 0.18, 48]} /><meshStandardMaterial color="#0d0f14" /></mesh>
+      <mesh position={[0, 0, 0.095]} ><circleGeometry args={[0.98, 48]} /><meshStandardMaterial map={disc} emissive="#ffffff" emissiveMap={disc} emissiveIntensity={0.5} /></mesh>
+      {name ? <mesh position={[0, -1.3, 0.1]}><planeGeometry args={[2.6, 0.65]} /><meshStandardMaterial map={plate} /></mesh> : null}
     </group>
   );
 }
@@ -267,14 +327,15 @@ function CameraAt({ pos, look }) {
   return null;
 }
 
-export function World3D({ starts, moods, props }) {
+export function World3D({ starts, moods, props, look }) {
+  const arcade = look === 'arcade';
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   return (
     <ThreeCanvas width={width} height={height} shadows camera={{ fov: 38, near: 0.1, far: 60, position: [0, 1.4, 5.2] }} gl={{ antialias: true, preserveDrawingBuffer: true }} style={{ position: 'absolute', inset: 0 }}
       onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05; gl.shadowMap.type = THREE.PCFSoftShadowMap; }}>
-      <color attach="background" args={['#1a0f16']} />
-      <fog attach="fog" args={['#24121b', 9, 22]} />
+      <color attach="background" args={[arcade ? '#06080d' : '#1a0f16']} />
+      <fog attach="fog" args={[arcade ? '#0a0d16' : '#24121b', 9, 22]} />
       <ambientLight intensity={0.9} color="#ffd9c8" />
       <hemisphereLight args={['#c9a2ff', '#5a1e1a', 0.45]} />
       {/* luz principal quente da luminária */}
@@ -282,7 +343,8 @@ export function World3D({ starts, moods, props }) {
       {/* luz de frente suave e contraluz roxa (separa o boneco do fundo) */}
       <directionalLight position={[2, 4, 5]} intensity={2.2} color="#fff1e6" castShadow shadow-mapSize={[1024, 1024]} shadow-camera-left={-5} shadow-camera-right={5} shadow-camera-top={5} shadow-camera-bottom={-5} />
       <directionalLight position={[-3, 3, -4]} intensity={2.2} color="#a678ff" />
-      <Workshop />
+      {arcade ? <Arcade /> : <Workshop />}
+      {arcade ? <><pointLight position={[-2, 3, 1]} intensity={18} color="#ff2fa8" /><pointLight position={[2.5, 2.5, 1]} intensity={18} color="#19e6ff" /></> : null}
       <Rig starts={starts} moods={moods} props={props} frame={frame} fps={fps} />
     </ThreeCanvas>
   );

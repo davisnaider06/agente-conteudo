@@ -319,7 +319,7 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
 
 // ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
 const Overlay = z.object({
-  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos', 'notificacao', 'conversa', 'recibo']),
+  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos', 'notificacao', 'conversa', 'recibo', 'ranking']),
   cue: z.string(),
   value: z.string(),
   items: z.array(z.string()),
@@ -348,15 +348,27 @@ const MascotReel = z.object({
 
 const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de brinquedo 3D (bloco laranja impresso em 3D) vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
 
-ESTRUTURA: o mascote conta, em primeira pessoa, UMA virada que ele viveu, como um amigo contando um resultado (nunca lista genérica de dicas):
-1) GANCHO DE RESULTADO (cenas 1-2): o resultado concreto com número e prazo, ou o antes x depois chocante ("Eu fechei 4 clientes com UM vídeo de 30 segundos").
-2) O PROBLEMA que ele tinha (cenas 3-4): a dor concreta e reconhecível do público da marca (hora, valor, situação real).
-3) A VIRADA (cenas 5-8): o que ele fez de diferente, destrinchado em 2 ou 3 movimentos concretos com exemplo (o quê + como). Re-gancho no meio ("e foi aqui que mudou tudo").
-4) A PROVA (cenas 9-10): o resultado de novo, maior e com número.
-5) CTA (última): "Comenta PALAVRA que eu te mando X".
-Cada cena continua a frase da anterior: lida em sequência, a narração inteira é UMA história com começo, meio e fim.
-CONTINUIDADE VISUAL (o vídeo é UM plano contínuo, não cenas avulsas: cada clipe termina exatamente no quadro da cena seguinte): o mascote PERCORRE o mesmo cenário (da mesa para a prateleira, da prateleira para a parede...), os objetos que aparecem FICAM no cenário nas cenas seguintes (o celular da cena 2 continua na mesa na cena 5), e cada cena começa onde a anterior deixou o mascote. No image_prompt diga onde o mascote está no cenário e o que já está ali das cenas anteriores.
-Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 65 a 85 palavras de narração no total, vídeo de 25 a 32 segundos.
+Você NÃO inventa estrutura: copia UM dos 2 MOLDES das referências virais fala por fala, trocando só o assunto pelo da marca.
+
+MOLDE "resultado" (ref. DfR1NJ2pBKp, 29 s, ~75 palavras, look "oficina"). Texto original para copiar o RITMO:
+ 1. [VIRALIZEI EM 1 SEMANA] "O Claude me fez viralizar em uma semana!" (contador subindo)
+ 2. [ENGENHARIA REVERSA] "Isso porque eu ensinei ele a fazer engenharia reversa de vídeo viral."
+ 3. [DESMONTA TUDO] "Eu mando o vídeo que bombou e ele desmonta tudo: o gancho, o ritmo, as cores e os cortes." (celular; depois camadas GANCHO/RITMO/CORES/CORTES, uma por palavra)
+ 4. [VÍDEO NOVO] "Aí ele monta um vídeo novo nesse estilo, com o meu texto e a minha marca." (celular)
+ 5. [ESTILO SALVO] "E olha isso! O estilo fica salvo, então o próximo vídeo já sai pronto."
+ 6. [AGORA É O SEU] "Ou seja, eu parei de ficar olhando o viral dos outros e comecei a postar o meu." (contador)
+ 7. [COMENTA VIRAL + SEGUE] "Comenta VIRAL e me segue que eu te mando a skill." (cta)
+ Cada beat vira 1 a 2 cenas (a mesma etiqueta repete nas cenas do mesmo beat). 11 a 13 cenas, 65 a 85 palavras.
+
+MOLDE "ranking" (ref. DfxCR6wBHIP, 45 s, ~115 palavras, look "arcade"). Texto original:
+ 1. [os 5 *plugins*] "Esses são os cinco plugins que você precisa instalar no Claude Code."
+ 2. Para cada item, do 5º ao 1º, 3 cenas na MESMA fórmula: [5 · *nome*] "Em quinto, NOME. É oficial." (overlay ranking: value "5", items [NOME, prova social curta]) -> [frase do benefício com *palavra*] "Ele lê o seu projeto e recomenda os hooks, as skills e os MCPs certos." -> benefício concreto em 1 frase.
+ 3. A prova social cresce até o 1º ("mais de 100 mil", "mais de 300 mil") e o 1º tem o benefício mais forte ("Ele vira um time de devs").
+ 4. [comenta *ARSENAL*] "Curte esse vídeo e comenta ARSENAL que eu te mando os 5 com o comando no direct." (cta)
+ 15 a 18 cenas, 100 a 125 palavras. Prova social só com fato verdadeiro da marca ou do item (nunca invente número; sem fato, use "é o mais usado", "é oficial").
+
+Escolha o molde pelo tema: ranking quando o tema é lista de ferramentas/estilos/opções; resultado para todo o resto.
+Cada cena continua a frase da anterior: lida em sequência, a narração é UMA fala corrida.
 
 {{COPY}}
 
@@ -379,9 +391,10 @@ CAMPOS DE CADA CENA:
   - notificacao: notificações caindo na tela, value = nome do app/remetente, items = 2 a 4 textos curtos de notificação (ex.: ["Pix recebido: R$ 1.250", "3 novos pedidos"])
   - conversa: conversa de mensagens, value = nome do contato, items = 2 a 5 mensagens alternando (a 1ª é do outro, a 2ª é "eu"), até 10 palavras cada
   - recibo: recibo/fatura imprimindo, value = total (ex.: "R$ 0,00"), items = 3 a 6 linhas "item|valor" (ex.: ["Netflix|R$ 55","Spotify|R$ 23"])
+  - ranking: a posição do item no molde ranking: value = "5" (ou 4, 3, 2, 1), items = [nome do item, prova social curta ou ""]
   - nenhum: value "" e items []
   cue: UMA palavra exata da narração da cena em que o elemento deve aparecer (ex.: o número ou o nome falado); "" para aparecer no começo.
-  Use overlay em 3 a 5 cenas no máximo (só onde um número, uma tela ou uma lista ajuda a entender), as outras com "nenhum": a cena 3D é a estrela, tela poluída de caixinhas deixa o vídeo amador. O último é sempre cta.
+  Use overlay em 3 a 5 cenas no máximo (só onde um número, uma tela ou uma lista ajuda a entender), as outras com "nenhum": a cena 3D é a estrela, tela poluída de caixinhas deixa o vídeo amador. No molde ranking os overlays "ranking" de cada item não contam nesse limite. O último é sempre cta.
 
 MASCOTE (mascot): o boneco é FIXO (um bonequinho laranja de blocos impresso em 3D, olhinhos pretos, bracinhos e quatro perninhas quadradas); nos image_prompt chame só de "the mascot" e não descreva a aparência.
 {{MASCOT}}
@@ -406,9 +419,10 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
-  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', 85);
+  const rk = msg.parsed_output.look === 'arcade';
+  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', rk ? 125 : 85);
   if (mascot) r.mascot = mascot;
-  r.shots = r.shots.slice(0, 12);
+  r.shots = r.shots.slice(0, rk ? 18 : 13); // 3D em código: cena a mais não custa nada
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
   return { ...r, facts, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
