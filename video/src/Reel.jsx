@@ -391,6 +391,29 @@ function Cta({ s, brand }) {
   );
 }
 
+// imagem de fundo da cena: zoom lento (Ken Burns) + véu na cor do fundo para o texto continuar legível
+function SceneImage({ src, c, dur, idx, visual }) {
+  const frame = useCurrentFrame();
+  const k = frame / Math.max(dur, 1);
+  const zoom = 1.08 + k * 0.12;
+  const dx = (idx % 2 ? -1 : 1) * k * 24, dy = -k * 18;
+  const open = visual === 'hook' || visual === 'cta'; // abertura e CTA mostram mais a foto
+  const fade = interpolate(frame, [0, 10], [0, 1], clamp);
+  if (STYLE === 'creme') return (
+    <AbsoluteFill style={{ opacity: fade }}>
+      <Img src={staticFile(src)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom}) translate(${dx}px, ${dy}px)`, filter: 'saturate(0.85)' }} />
+      <AbsoluteFill style={{ background: `linear-gradient(180deg, ${c.bg}d9 0%, ${c.bg}${open ? '99' : 'c7'} 40%, ${c.bg}${open ? 'b3' : 'd9'} 70%, ${c.bg}f2 100%)` }} />
+    </AbsoluteFill>
+  );
+  return (
+    <AbsoluteFill style={{ opacity: fade }}>
+      <Img src={staticFile(src)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom}) translate(${dx}px, ${dy}px)` }} />
+      <AbsoluteFill style={{ background: `linear-gradient(180deg, ${c.bg}e6 0%, ${c.bg}${open ? '73' : 'b8'} 38%, ${c.bg}${open ? '99' : 'cc'} 68%, ${c.bg}f7 100%)` }} />
+      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 40%, ${c.accent}22 0%, transparent 60%)` }} />
+    </AbsoluteFill>
+  );
+}
+
 const VISUALS = { hook: Hook, list: List, steps: (p) => <List {...p} numbered />, stat: Stat, chat: Chat, compare: Compare, cta: Cta };
 
 function Scene({ s, a, brand, idx, total, dur, startFrame, totalFrames }) {
@@ -402,6 +425,7 @@ function Scene({ s, a, brand, idx, total, dur, startFrame, totalFrames }) {
     <AbsoluteFill>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
       {idx > 0 ? <Sfx at={0} name="whoosh" volume={0.3} /> : null}
+      {s.img ? <SceneImage src={s.img} c={brand.colors} dur={dur} idx={idx} visual={s.visual} /> : null}
       <AbsoluteFill style={{ opacity: inK, transform: `scale(${zoom})`, filter: `blur(${(1 - inK) * 8}px)` }}>
         <V s={{ ...s, items: s.items || [] }} brand={brand} dur={dur} />
       </AbsoluteFill>

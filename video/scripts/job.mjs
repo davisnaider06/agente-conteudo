@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchSceneImages } from './images.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -82,6 +83,8 @@ try {
     audio = JSON.parse(fs.readFileSync(path.join(PUB, 'words.json'), 'utf8'));
   }
 
+  let imgWarns = [];
+  if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
   const inputProps = { script: job.script, brand: job.brand, audio };
   console.log('bundling...');
   const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
@@ -98,7 +101,7 @@ try {
   const size = fs.statSync(OUT).size;
   console.log(`ok ${OUT} ${(size / 1e6).toFixed(1)} MB`);
   const wf = path.join(PUB, 'warnings.json');
-  const warns = fs.existsSync(wf) ? JSON.parse(fs.readFileSync(wf, 'utf8')) : [];
+  const warns = [...(fs.existsSync(wf) ? JSON.parse(fs.readFileSync(wf, 'utf8')) : []), ...imgWarns];
   if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
 } catch (e) {
   console.error(e);

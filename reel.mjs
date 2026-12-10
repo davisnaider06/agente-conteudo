@@ -18,6 +18,11 @@ const Scene = z.object({
   items: z.array(z.string()),
   stat: z.string().nullable(),
   narration: z.string(),
+  image: z.object({
+    source: z.enum(['foto', 'ia']),
+    query: z.string(),
+    prompt: z.string(),
+  }).nullable(),
 });
 const Reel = z.object({
   title: z.string(),
@@ -54,6 +59,14 @@ RETENÇÃO (o que separa um reel bom de um ruim):
 - Na penúltima cena, a virada ou o resultado. Na última, o CTA específico.
 - A tela complementa a fala, não repete a frase inteira: heading curto, itens de 2 a 5 palavras.
 
+IMAGENS (fundo da cena, com zoom lento):
+- Coloque image em 3 a 4 cenas (sempre na 1ª; nunca em "chat"). Nas outras, image = null.
+- source "foto": cena genérica do mundo real (pessoa no celular, loja, escritório, cidade, comida). Vem de banco de fotos.
+- source "ia": cena criativa ou específica que banco de fotos não tem (metáfora visual, objeto estilizado, cenário 3D).
+- query: 2 a 4 palavras EM INGLÊS para buscar a foto (ex.: "woman phone store"). Sempre preencha, mesmo em "ia" (é o plano B).
+- prompt: descrição EM INGLÊS de 15 a 30 palavras para gerar a imagem: assunto, ambiente, luz, estilo ("cinematic photo", "3D render"). Vertical, sem texto, sem logos, sem pessoas famosas, sem marcas. Sempre preencha.
+- A imagem complementa a fala (mostra a situação), não ilustra palavra por palavra.
+
 LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
 
 export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
@@ -83,7 +96,8 @@ export function scriptText(r) {
   const secs = Math.round(words(r) / 2.6);
   const lines = r.scenes.map((s, i) => {
     const tela = [s.stat, s.heading, ...(s.items || [])].filter(Boolean).join(' | ');
-    return `${i + 1}. [${VIS[s.visual] || s.visual}] ${s.narration}\n   Tela: ${tela}`;
+    const img = s.image ? `\n   Imagem (${s.image.source === 'ia' ? 'IA' : 'foto'}): ${s.image.source === 'ia' ? s.image.prompt : s.image.query}` : '';
+    return `${i + 1}. [${VIS[s.visual] || s.visual}] ${s.narration}\n   Tela: ${tela}${img}`;
   });
   return `🎬 Roteiro do reel: ${r.title}\n(~${secs}s, ${r.scenes.length} cenas)\n\n${lines.join('\n\n')}\n\nLegenda:\n${r.captionFull}`;
 }
