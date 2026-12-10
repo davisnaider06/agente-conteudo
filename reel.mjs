@@ -88,11 +88,78 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   return { ...r, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
+// ---------- tipo "história 3D": curta de animação estilo Pixar (referência: vídeos da Insert) ----------
+const Character = z.object({
+  name: z.string(),
+  look: z.string(),
+  voice: z.enum(['homem_jovem', 'homem_adulto', 'homem_idoso', 'mulher_jovem', 'mulher_adulta', 'mulher_idosa', 'crianca']),
+});
+const Shot = z.object({
+  speaker: z.string(),
+  line: z.string(),
+  characters: z.array(z.string()),
+  image_prompt: z.string(),
+  animate: z.boolean(),
+  motion: z.string(),
+});
+const Story = z.object({
+  title: z.string(),
+  characters: z.array(Character),
+  shots: z.array(Shot),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+});
+
+const STORY_GUIDE = `Você escreve roteiros de REELS de HISTÓRIA ANIMADA (estilo curta de animação 3D tipo Pixar), vídeo vertical de 35 a 60 segundos, em pt-BR.
+Formato que viraliza: mini-história com personagens, conflito emocional e virada no fim (ex.: jovem desacreditado pela família que dá a volta por cima; gentileza com um estranho que volta multiplicada; "anos depois..."). A mensagem final conecta com o posicionamento da marca, sem parecer anúncio.
+
+PERSONAGENS: 1 a 3. name curto. look EM INGLÊS, bem específico e fixo (idade, cabelo, rosto, roupa, um detalhe marcante), pois será repetido em todas as cenas para manter o personagem igual. voice: o tipo de voz.
+
+CENAS (shots): 16 a 24 cortes rápidos, cada um com 1 fala de 3 a 12 palavras (total 90 a 150 palavras).
+- speaker: o name do personagem que fala, ou "narrador" para narração em off.
+- line: a fala, natural, coloquial, curta. Pode ter gíria leve. Sem emoji.
+- characters: names dos personagens que aparecem na imagem.
+- image_prompt EM INGLÊS (25 a 50 palavras): enquadramento (close-up, medium shot, over the shoulder, wide shot), ação, expressão facial exagerada, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente), só o que fazem e sentem. Varie os enquadramentos; muitos close-ups de reação. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
+- animate: true em EXATAMENTE 4 cenas (os momentos-chave: gancho, conflito, virada, final); false nas outras.
+- motion EM INGLÊS (até 20 palavras): o movimento da cena animada (ex.: "he slowly turns his head and smiles, camera pushes in"). Nas cenas não animadas, motion = "".
+1ª cena: gancho forte que prende em 2 segundos. Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
+
+LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
+
+export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
+  const api = makeApi(clientId, onBudgetAlert);
+  const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
+  const msg = await api.parse({
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Story) },
+    messages: [{ role: 'user', content:
+      `${STORY_GUIDE}\n\nMARCA:\n${brandJson}\n\n` +
+      (previous
+        ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, characters: previous.characters, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UMA história forte que conecte com o público da marca.') }],
+  });
+  check(msg, 'roteiro da história');
+  if (!msg.parsed_output) throw new Error('roteiro da história: saída não validou no schema');
+  const r = msg.parsed_output;
+  // garante no máximo 4 cenas animadas (custo)
+  let n = 0; for (const sh of r.shots) { if (sh.animate && ++n > 4) sh.animate = false; }
+  const id = `${brand}-hist-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
+  const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
+  return { ...r, kind: 'historia', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+}
+
+function storyText(r) {
+  const nw = r.shots.reduce((k, s) => k + s.line.split(/\s+/).length, 0);
+  const cast = r.characters.map((c) => `${c.name} (${c.voice.replace('_', ' ')})`).join(', ');
+  const lines = r.shots.map((s, i) => `${i + 1}. ${s.animate ? '🎞 ' : ''}${s.speaker === 'narrador' ? 'Narrador' : s.speaker}: ${s.line}`);
+  return `🎬 História animada: ${r.title}\n(~${Math.round(nw / 2.7)}s, ${r.shots.length} cortes, 🎞 = cena animada)\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+}
+
 const VIS = { hook: 'abertura', stat: 'número', chat: 'chat', list: 'checklist', steps: 'passo a passo', compare: 'antes x depois', cta: 'chamada final' };
 const words = (r) => r.scenes.reduce((n, s) => n + s.narration.split(/\s+/).length, 0);
 
 /** Texto do roteiro para aprovação no Telegram (sem Markdown, para não quebrar com caracteres especiais). */
 export function scriptText(r) {
+  if (r.kind === 'historia') return storyText(r);
   const secs = Math.round(words(r) / 2.6);
   const lines = r.scenes.map((s, i) => {
     const tela = [s.stat, s.heading, ...(s.items || [])].filter(Boolean).join(' | ');

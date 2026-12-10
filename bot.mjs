@@ -12,7 +12,7 @@ import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, nextSlot, fmtSlot, parseTime } from './schedule.mjs';
-import { generateReelScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
+import { generateReelScript, generateStoryScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
@@ -161,7 +161,8 @@ async function produceReel(bot, chatId, client, opts, only) {
   busy.add(key);
   const status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
   try {
-    const reel = await generateReelScript({
+    const kind = opts.previous?.kind ?? (kvGet(`style:${client.id}`) === 'historia' ? 'historia' : 'motion');
+    const reel = await (kind === 'historia' ? generateStoryScript : generateReelScript)({
       brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
@@ -197,6 +198,7 @@ async function sendReelScript(bot, chatId, client, reel) {
 async function startRender(bot, chatId, client) {
   const reel = state.reels[client.id];
   if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
+  if (reel.kind === 'historia' && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
   reel.job = { token: newJobToken(), startedAt: Date.now() };
   reel.status = 'rendering'; reel.chatId = chatId; save();
   const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
@@ -418,11 +420,15 @@ async function handleReelJob(req, res) {
   if (req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
-      script: { title: reel.title, scenes: reel.scenes },
+      script: reel.kind === 'historia'
+        ? { kind: 'historia', title: reel.title, characters: reel.characters, shots: reel.shots }
+        : { title: reel.title, scenes: reel.scenes },
       brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech' },
       tts: voiceFor(c),
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
-      images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell' },
+      images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',
+        storyImage: process.env.FAL_STORY_IMAGE || 'fal-ai/nano-banana', storyEdit: process.env.FAL_STORY_EDIT || 'fal-ai/nano-banana/edit',
+        storyVideo: process.env.FAL_STORY_VIDEO || 'fal-ai/kling-video/v2.5-turbo/standard/image-to-video' },
     }));
     return true;
   }
@@ -472,7 +478,7 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
 /plano: agenda automática (diario, 3x, semanal)
 /concorrentes, /pesquisa: análise do nicho
 /agendados: o que está programado
-/estilo: visual dos reels (tech ou creme)` : ''));
+/estilo: visual dos reels (tech, creme ou historia)` : ''));
   });
 
   bot.command('convidar', (ctx) => {
@@ -570,8 +576,8 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const st = ctx.match.trim().toLowerCase();
-    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca`);
-    if (!['tech', 'creme'].includes(st)) return ctx.reply('Use: /estilo tech ou /estilo creme');
+    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca\n/estilo historia: história animada 3D com personagens (imagens e clipes de IA, ~US$2 por vídeo)`);
+    if (!['tech', 'creme', 'historia'].includes(st)) return ctx.reply('Use: /estilo tech, /estilo creme ou /estilo historia');
     kvSet(`style:${c.id}`, st);
     ctx.reply(`🎨 Estilo dos reels de ${c.name}: ${st}. Vale a partir do próximo vídeo.`);
   });

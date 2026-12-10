@@ -143,7 +143,7 @@ function Captions({ words, brand, highlight }) {
         {g.map((w, i) => {
           const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
           const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
-          return <span key={i} style={{ color: on || k ? c.accent : c.light, marginRight: 12, display: 'inline-block', ...(k ? { fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, transform: `rotate(${k.rot}deg) scale(${k.scale})`, margin: '0 18px' } : {}) }}>{w.text}</span>;
+          return <span key={i} style={{ color: on || k ? c.accent : c.light, marginRight: 12, display: 'inline-block', ...(k ? { fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, transform: `rotate(${k.rot}deg) scale(${k.scale})`, margin: '0 26px' } : {}) }}>{w.text}</span>;
         })}
       </div>
     </div>
@@ -158,7 +158,7 @@ function Captions({ words, brand, highlight }) {
         {g.map((w, i) => {
           const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
           const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
-          if (k) return <span key={i} style={{ display: 'inline-block', margin: '0 18px', fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, textTransform: k.upper ? 'uppercase' : 'none', color: c.accent, transform: `rotate(${k.rot}deg) scale(${k.scale * (on ? 1.06 : 1)})`, textShadow: `0 3px 0 ${c.bg}, 0 0 18px ${c.bg}` }}>{w.text}</span>;
+          if (k) return <span key={i} style={{ display: 'inline-block', margin: '0 28px', fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, textTransform: k.upper ? 'uppercase' : 'none', color: c.accent, transform: `rotate(${k.rot}deg) scale(${k.scale * (on ? 1.06 : 1)})`, textShadow: `0 3px 0 ${c.bg}, 0 0 18px ${c.bg}` }}>{w.text}</span>;
           return <span key={i} style={{ display: 'inline-block', marginRight: 14, padding: '0 8px', borderRadius: 10, color: on ? c.bg : c.light, background: on ? c.accent : 'transparent', transform: `scale(${on ? 1.06 : 1})` }}>{w.text}</span>;
         })}
       </div>

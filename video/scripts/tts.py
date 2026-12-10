@@ -33,7 +33,7 @@ def estimate_words(text, duration):
 
 async def edge(text, cfg, out):
     import edge_tts
-    com = edge_tts.Communicate(text, cfg.get("voice") or "pt-BR-AntonioNeural", rate=cfg.get("rate") or "+20%",
+    com = edge_tts.Communicate(text, cfg.get("voice") or "pt-BR-AntonioNeural", rate=cfg.get("rate") or "+20%", pitch=cfg.get("pitch") or "+0Hz",
                                boundary="WordBoundary", proxy=os.environ.get("TTS_PROXY"))
     words = []
     with open(out, "wb") as f:
@@ -130,8 +130,10 @@ async def main():
     res = []
     for i, s in enumerate(job["script"]["scenes"]):
         f = os.path.join(outdir, f"scene-{i}.mp3")
-        w = await speak(s["narration"], cfg, f)
-        res.append({"audio": f"scene-{i}.mp3", "words": w, "duration": w[-1]["end"] + 0.22})
+        scfg = {**cfg, **s["tts"]} if s.get("tts") else cfg  # voz por cena (personagens da história)
+        w = await speak(s["narration"], scfg, f)
+        tail = float(s.get("tail", 0.22))
+        res.append({"audio": f"scene-{i}.mp3", "words": w, "duration": max(float(s.get("min", 0)), w[-1]["end"] + tail)})
     json.dump(res, open(os.path.join(outdir, "words.json"), "w", encoding="utf-8"), ensure_ascii=False)
     json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
     print("tts ok", cfg.get("provider") or "edge", [round(r["duration"], 1) for r in res])

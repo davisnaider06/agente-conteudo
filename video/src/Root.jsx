@@ -1,5 +1,6 @@
 import { Composition } from 'remotion';
 import { Reel } from './Reel.jsx';
+import { Story } from './Story.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -8,7 +9,12 @@ const sample = {
   audio: [{ audio: null, words: [{ text: 'Exemplo', start: 0, end: 0.5 }, { text: 'de', start: 0.5, end: 0.7 }, { text: 'cena.', start: 0.7, end: 1.2 }], duration: 3 }],
 };
 
+const meta = ({ props }) => ({ durationInFrames: Math.max(30, props.audio.reduce((n, a) => n + Math.ceil(a.duration * FPS), 0)) });
+const storySample = { script: { title: 'Exemplo', characters: [], shots: [{ line: 'Exemplo', speaker: 'narrador' }] }, brand: sample.brand, audio: sample.audio };
+
 export const Root = () => (
+  <>
+  <Composition id="Story" component={Story} fps={FPS} width={720} height={1280} durationInFrames={90} defaultProps={storySample} calculateMetadata={meta} />
   <Composition
     id="Reel"
     component={Reel}
@@ -21,4 +27,5 @@ export const Root = () => (
       durationInFrames: props.audio.reduce((n, a) => n + Math.ceil(a.duration * FPS), 0),
     })}
   />
+  </>
 );

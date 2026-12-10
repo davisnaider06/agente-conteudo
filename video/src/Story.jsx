@@ -1,0 +1,105 @@
+// História animada 3D: um corte por fala (imagem com movimento de câmera ou clipe animado), voz por personagem,
+// legenda de uma palavra por vez (estilo dos reels de animação), trilha baixa. Props: { script, brand, audio, music }
+import { useEffect, useState } from 'react';
+import {
+  AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, spring, staticFile,
+  useCurrentFrame, useVideoConfig, Easing,
+} from 'remotion';
+
+const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
+const CAP_FONT = 'Poppins';
+
+function useFont() {
+  const [handle] = useState(() => delayRender('fonts'));
+  useEffect(() => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Poppins:wght@800;900&family=Bebas+Neue&display=block';
+    document.head.appendChild(link);
+    const done = () => continueRender(handle);
+    const t = setTimeout(done, 8000);
+    link.onload = () => document.fonts.ready.then(() => Promise.all([document.fonts.load(`900 60px "${CAP_FONT}"`), document.fonts.load('400 60px "Bebas Neue"')])).finally(() => { clearTimeout(t); done(); });
+    link.onerror = () => { clearTimeout(t); done(); };
+  }, []);
+}
+
+// movimento de câmera sobre a imagem parada: alterna aproximar/afastar e o lado do deslocamento
+function Still({ src, dur, i }) {
+  const frame = useCurrentFrame();
+  const k = interpolate(frame, [0, dur], [0, 1], { ...clamp, easing: Easing.inOut(Easing.sin) });
+  const zoomIn = i % 3 !== 1;
+  const z = zoomIn ? 1.06 + k * 0.14 : 1.2 - k * 0.12;
+  const dir = i % 2 ? 1 : -1;
+  const x = dir * (k - 0.5) * 36, y = (i % 4 < 2 ? -1 : 1) * (k - 0.5) * 28;
+  const drift = Math.sin(frame / 9) * 1.5; // leve "câmera na mão"
+  return <Img src={staticFile(src)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${z}) translate(${x + drift}px, ${y}px)` }} />;
+}
+
+function Shot({ sh, a, dur, i, accent }) {
+  const frame = useCurrentFrame();
+  const punch = interpolate(frame, [0, 5], [1.07, 1], { ...clamp, easing: Easing.out(Easing.cubic) }); // "soco" no corte
+  return (
+    <AbsoluteFill style={{ background: '#000' }}>
+      {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
+      <AbsoluteFill style={{ transform: `scale(${punch})` }}>
+        {sh.clip
+          ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          : sh.img ? <Still src={sh.img} dur={dur} i={i} /> : null}
+      </AbsoluteFill>
+      {/* vinheta para a legenda ler bem sobre qualquer imagem */}
+      <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,0.45) 100%)' }} />
+      <Word words={a.words} accent={accent} />
+    </AbsoluteFill>
+  );
+}
+
+// uma palavra por vez, branca com contorno preto; palavra forte em amarelo/cor da marca e maior
+function Word({ words, accent }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const t = frame / fps;
+  const idx = words.findIndex((w, k) => t >= w.start - 0.03 && t < (words[k + 1]?.start ?? w.end + 0.35));
+  if (idx < 0) return null;
+  const w = words[idx];
+  const clean = w.text.replace(/[.,!?;:"“”…]/g, '');
+  const strong = /\d/.test(clean) || clean.length >= 8 || /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}$/.test(clean) || /!$/.test(w.text);
+  const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 11, mass: 0.5 } });
+  return (
+    <div style={{ position: 'absolute', left: 30, right: 30, top: 760, display: 'flex', justifyContent: 'center' }}>
+      <span style={{
+        fontFamily: strong ? '"Bebas Neue"' : `"${CAP_FONT}"`, fontWeight: strong ? 400 : 900, fontSize: strong ? 104 : 70,
+        letterSpacing: strong ? 2 : 0, color: strong ? accent : '#fff', textTransform: strong ? 'uppercase' : 'lowercase',
+        WebkitTextStroke: '9px #000', paintOrder: 'stroke fill', textShadow: '0 6px 0 rgba(0,0,0,0.85)',
+        transform: `scale(${0.6 + s * 0.4}) rotate(${strong ? -3 : 0}deg)`, display: 'inline-block',
+      }}>{clean || w.text}</span>
+    </div>
+  );
+}
+
+function Music({ src, audio, starts, fps }) {
+  const vol = (f) => {
+    let i = starts.findIndex((st, k) => f >= st && (k === starts.length - 1 || f < starts[k + 1]));
+    if (i < 0) i = 0;
+    const t = (f - starts[i]) / fps;
+    const talking = audio[i].words.some((w) => t >= w.start - 0.1 && t <= w.end + 0.1);
+    return talking ? 0.08 : 0.15;
+  };
+  return <Audio src={staticFile(src)} volume={vol} />;
+}
+
+export function Story({ script, brand, audio, music }) {
+  useFont();
+  const { fps } = useVideoConfig();
+  const durs = audio.map((a) => Math.ceil(a.duration * fps));
+  const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, b) => a + b, 0));
+  const accent = brand?.storyAccent || '#FFD400';
+  return (
+    <AbsoluteFill style={{ background: '#000', overflow: 'hidden' }}>
+      {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
+      {script.shots.map((sh, i) => (
+        <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
+          <Shot sh={sh} a={audio[i]} dur={durs[i]} i={i} accent={accent} />
+        </Sequence>
+      ))}
+    </AbsoluteFill>
+  );
+}

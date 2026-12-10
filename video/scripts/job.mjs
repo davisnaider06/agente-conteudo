@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
+import { prepareStory, storyTtsScenes } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -67,16 +68,22 @@ try {
   fs.rmSync(PUB, { recursive: true, force: true });
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
+  const story = job.script.kind === 'historia';
+  // história: cada fala vira uma "cena" de narração com a voz do personagem
+  const ttsJob = story ? { ...job, script: { scenes: storyTtsScenes(job.script) } } : job;
   const jobFile = path.join(ROOT, 'job.json');
-  fs.writeFileSync(jobFile, JSON.stringify(job));
+  fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
+  // imagens/clipes do fal rodam em paralelo com a narração
+  const storyPrep = story ? prepareStory(job.script, job.images || {}, PUB) : null;
+  storyPrep?.catch(() => {});
 
   let audio;
   if (process.env.FAKE_TTS) {
     // teste sem internet: tempos estimados, sem som
-    audio = job.script.scenes.map((s) => {
+    audio = ttsJob.script.scenes.map((s) => {
       const ws = s.narration.split(/\s+/); let t = 0.1;
       const words = ws.map((w) => { const st = t; t += 0.36; return { text: w, start: st, end: t }; });
-      return { audio: null, words, duration: t + 0.45 };
+      return { audio: null, words, duration: Math.max(s.min || 0, t + (s.tail ?? 0.45)) };
     });
   } else {
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
@@ -84,7 +91,8 @@ try {
   }
 
   let imgWarns = [];
-  if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
+  if (story) imgWarns = await storyPrep;
+  else if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
   // trilha: faixa própria em video/music/ (se houver) ou gerada por código; nunca derruba o render
   let music = null;
   if (job.music !== false && !process.env.NO_MUSIC) {
@@ -101,7 +109,7 @@ try {
   console.log('bundling...');
   const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
   const browserExecutable = process.env.BROWSER_EXECUTABLE || null;
-  const composition = await selectComposition({ serveUrl, id: 'Reel', inputProps, browserExecutable });
+  const composition = await selectComposition({ serveUrl, id: story ? 'Story' : 'Reel', inputProps, browserExecutable });
   console.log(`render ${composition.durationInFrames} frames (${(composition.durationInFrames / 30).toFixed(1)}s)`);
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   let last = -1;

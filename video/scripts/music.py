@@ -37,7 +37,7 @@ def lowpass(x, cutoff):
 
 def env_adsr(length, a, r):
     e = np.ones(length)
-    na, nr = int(a * SR), int(r * SR)
+    na, nr = min(int(a * SR), length // 2), min(int(r * SR), length // 2)
     if na: e[:na] = np.linspace(0, 1, na)
     if nr: e[-nr:] *= np.linspace(1, 0, nr)
     return e
