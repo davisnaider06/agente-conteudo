@@ -24,7 +24,8 @@ with wave.open(os.path.join(out, "voice.wav"), "wb") as w:
     w.writeframes((voc * 32767).astype(np.int16).tobytes())
 from faster_whisper import WhisperModel
 m = WhisperModel("small", compute_type="int8")
-segs, _ = m.transcribe(os.path.join(out, "voice.wav"), language="pt", word_timestamps=True)
+pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", os.path.join(out, "voice.wav"), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], check=True, capture_output=True).stdout
+segs, _ = m.transcribe(np.frombuffer(pcm, dtype=np.float32), language="pt", word_timestamps=True)  # array: não depende do av
 words = [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)} for s in segs for w in s.words]
 json.dump(words, open(os.path.join(out, "words.json"), "w"), ensure_ascii=False)
 print("palavras:", len(words))
