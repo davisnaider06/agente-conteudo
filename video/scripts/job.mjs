@@ -63,7 +63,7 @@ try {
   }
   if (job.mode === 'stems') {
     // voz limpa + tempos das palavras de um MP4 já renderizado (para compor um vídeo novo com a mesma narração)
-    execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0', 'demucs==4.0.1', 'torch==2.5.1', 'torchaudio==2.5.1', '--extra-index-url', 'https://download.pytorch.org/whl/cpu'], { stdio: 'inherit' });
+    execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0', 'demucs==4.0.1', 'torch', 'torchaudio', '--extra-index-url', 'https://download.pytorch.org/whl/cpu'], { stdio: 'inherit' });
     const dir = path.join(ROOT, 'out', 'stems');
     const src = path.join(ROOT, 'out', 'src.mp4');
     fs.mkdirSync(dir, { recursive: true });
