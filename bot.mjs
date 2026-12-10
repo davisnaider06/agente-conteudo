@@ -187,10 +187,13 @@ async function produceReel(bot, chatId, client, opts, only) {
     const auto = !!(opts.auto ?? opts.previous?.auto);
     state.reels[client.id] = { ...reel, style: st || null, auto, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
     save();
-    await sendReelScript(bot, chatId, client, state.reels[client.id]);
-    if (auto) { await bot.api.sendMessage(chatId, '🤖 Agenda automática: já vou gerar o vídeo e postar no horário, sem esperar aprovação.'); startRender(bot, chatId, client).catch((e) => console.error('auto render', e)); }
+    if (slot) {
+      // agenda: o cliente não aprova roteiro. O vídeo já é gerado e só a postagem pede aprovação (ou nem ela, no modo auto)
+      await bot.api.sendMessage(chatId, `🎬 Preparando o reel do post de ${fmtSlot(slot)}: ${reel.title}\n${auto ? '🤖 Posto sozinho no horário.' : 'Te mando o vídeo pronto para você aprovar a postagem.'}`);
+      startRender(bot, chatId, client, true).catch((e) => console.error('agenda render', e));
+    } else await sendReelScript(bot, chatId, client, state.reels[client.id]);
     if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
-    else await notifyAdmins(bot, `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
+    else await notifyAdmins(bot, slot ? `📅 Reel da agenda de ${client.name} (${fmtSlot(slot)}) em produção: ${reel.title}` : `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
   } catch (e) {
     console.error(e);
     await bot.api.sendMessage(chatId, e instanceof BudgetError ? `🛑 ${e.message}` : `❌ Erro no roteiro: ${e.message}`);
@@ -212,7 +215,7 @@ async function sendReelScript(bot, chatId, client, reel) {
     await bot.api.sendMessage(chatId, parts[i], i === parts.length - 1 ? { reply_markup: kb } : {});
 }
 
-async function startRender(bot, chatId, client) {
+async function startRender(bot, chatId, client, quiet = false) {
   const reel = state.reels[client.id];
   if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
   if (['historia', 'mascote'].includes(reel.kind) && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
@@ -222,7 +225,7 @@ async function startRender(bot, chatId, client) {
   const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
   try {
     await dispatchRender(jobUrl);
-    await bot.api.sendMessage(chatId, '🎬 Roteiro aprovado! Gerando narração e vídeo. Leva uns 4 a 7 minutos, te mando aqui quando ficar pronto.');
+    if (!quiet) await bot.api.sendMessage(chatId, '🎬 Roteiro aprovado! Gerando narração e vídeo. Leva uns 4 a 7 minutos, te mando aqui quando ficar pronto.');
   } catch (e) {
     reel.status = 'script'; save();
     await bot.api.sendMessage(chatId, `❌ Não consegui iniciar o vídeo: ${e.message}`);
@@ -450,8 +453,8 @@ async function agendaTick() {
     const b = botFor(reel?.only ?? ownBotOf(c));
     try {
       if (reel && stale(reel)) { reel.status = 'script'; save(); }
-      // agenda automática: render que falhou tenta mais uma vez sozinho
-      if (reel?.auto && reel.slot && reel.status === 'script' && (reel.renders ?? 0) < 2 && now < reel.slot + 3600e3) { await startRender(b, reel.chatId, c); continue; }
+      // agenda: render que falhou (ou roteiro ajustado) gera o vídeo sozinho, até 2 tentativas
+      if (reel?.slot && reel.status === 'script' && (reel.renders ?? 0) < 2 && now < reel.slot + 3600e3) { await startRender(b, reel.chatId, c, true); continue; }
       if (reel?.slot) {
         if (reel.status === 'scheduled' && now >= reel.slot - 15 * 60e3 && (!reel.failedAt || now - reel.failedAt > 50 * 60e3)) {
           await publishReelFor(b, reel.scheduledBy || reel.chatId, c);
