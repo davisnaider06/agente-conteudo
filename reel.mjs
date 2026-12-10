@@ -24,8 +24,16 @@ const Scene = z.object({
     prompt: z.string(),
   }).nullable(),
 });
+const PALETTES = ['neon_roxo', 'por_do_sol', 'verde_menta', 'vermelho_forte', 'creme_laranja', 'preto_amarelo', 'rosa_choque', 'oceano_profundo', 'terra_quente', 'branco_minimal', 'vinho_dourado', 'lima_eletrico'];
+const Look = z.object({
+  palette: z.enum(PALETTES),
+  background: z.enum(['aurora', 'grade', 'ondas', 'holofote', 'pontos', 'papel', 'raios']),
+  font: z.enum(['Syne', 'Bricolage Grotesque', 'Archivo Black', 'Unbounded', 'Fraunces', 'Outfit', 'Space Grotesk', 'Playfair Display']),
+  mascot: z.boolean(),
+});
 const Reel = z.object({
   title: z.string(),
+  look: Look,
   scenes: z.array(Scene),
   caption: z.string(),
   hashtags: z.array(z.string()),
@@ -67,6 +75,12 @@ IMAGENS (fundo da cena, com zoom lento):
 - prompt: descrição EM INGLÊS de 15 a 30 palavras para gerar a imagem: assunto, ambiente, luz, estilo ("cinematic photo", "3D render"). Vertical, sem texto, sem logos, sem pessoas famosas, sem marcas. Sempre preencha.
 - A imagem complementa a fala (mostra a situação), não ilustra palavra por palavra.
 
+VISUAL (look): escolha a identidade visual DESTE reel de acordo com o tema e a emoção, variando entre vídeos (nada de usar sempre azul/escuro).
+- palette: neon_roxo (tecnologia, futuro), por_do_sol (inspiração, conquista), verde_menta (dinheiro, crescimento, saúde), vermelho_forte (alerta, erro, urgência), creme_laranja (claro, editorial, didático), preto_amarelo (impacto, aviso, polêmica), rosa_choque (jovem, criativo, viral), oceano_profundo (calma, confiança), terra_quente (humano, artesanal, história), branco_minimal (limpo, premium), vinho_dourado (luxo, exclusivo), lima_eletrico (energia, esporte, ousado).
+- background: aurora (manchas de luz em movimento), grade (piso em perspectiva estilo retrô), ondas (faixas ondulando), holofote (feixe de luz de palco), pontos (padrão de pontos), papel (textura clara de papel), raios (raios girando, estilo HQ).
+- font: a fonte dos títulos, combinando com o clima. mascot: true só se um personagem robô combinar com o tema.
+TEMA SORTEADO PARA VARIAR: {{SEED}}
+
 LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
 
 export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
@@ -75,7 +89,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Reel) },
     messages: [{ role: 'user', content:
-      `${GUIDE}\n\nMARCA:\n${brandJson}\n\n` +
+      `${GUIDE.replace('{{SEED}}', `prefira a paleta ${PALETTES[Math.floor(Math.random() * PALETTES.length)]} se combinar com o tema; senão escolha outra que não seja a do último vídeo`)}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
         : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') }],

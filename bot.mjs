@@ -16,7 +16,7 @@ import { generateReelScript, generateStoryScript, scriptText, brandForVideo, new
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
-import { OUT, hasBrand as hasBrandFile, brandWriteDir } from './paths.mjs';
+import { OUT, hasBrand as hasBrandFile, brandWriteDir, brandDir } from './paths.mjs';
 import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic, uploadBuffer, readFile, deleteFiles } from './kv.mjs';
 
 const MAX_ADJUSTS = Number(process.env.MAX_ADJUSTS_PER_POST ?? 3);
@@ -56,7 +56,16 @@ function clientFor(chatId, only = null) {
   if (isAdmin(chatId)) return clientById(state.adminCtx[chatId] || clients[0]?.id);
   return clients.find((c) => !ownBot.has(c.id) && (c.telegram_chat_ids || []).map(String).includes(String(chatId)));
 }
-const igOf = (c) => ({ igUserId: c.ig_user_id, token: c.ig_token || process.env[c.ig_token_env] });
+// cliente fixo sem Instagram próprio (ex.: "opus" do clients.json) usa a conta conectada pelo link de cadastro
+// que tem o mesmo @ da marca (brand.json handle)
+function igOf(c) {
+  const own = { igUserId: c.ig_user_id, token: c.ig_token || process.env[c.ig_token_env] };
+  if (own.igUserId && own.token) return own;
+  let handle = '';
+  try { handle = (JSON.parse(fs.readFileSync(path.join(brandDir(c.brand), 'brand.json'), 'utf8')).handle || '').replace(/^@/, '').toLowerCase(); } catch {}
+  const twin = handle && clients.find((x) => x.id !== c.id && x.ig_user_id && x.ig_token && (x.ig_username || '').toLowerCase() === handle);
+  return twin ? { igUserId: twin.ig_user_id, token: twin.ig_token } : own;
+}
 const hasBrand = (c) => hasBrandFile(c.brand);
 const notifyAdmins = (_bot, text, exceptChat) =>
   Promise.all(ADMINS.filter((a) => a !== String(exceptChat)).map((a) => mainBot.api.sendMessage(a, text).catch(() => {})));
@@ -423,7 +432,7 @@ async function handleReelJob(req, res) {
       script: reel.kind === 'historia'
         ? { kind: 'historia', title: reel.title, characters: reel.characters, shots: reel.shots }
         : { title: reel.title, scenes: reel.scenes },
-      brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech' },
+      brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech', look: reel.look || null },
       tts: voiceFor(c),
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
       images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',

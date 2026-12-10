@@ -12,19 +12,40 @@ const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 let STYLE = 'tech';
 const CREME = { bg: '#F3EEE3', surface: '#FFFFFF', muted: '#6B6B6B', light: '#141414' };
 const ease = Easing.bezier(0.33, 1, 0.68, 1);
+let BG = 'pontos';
+// paletas escolhidas pelo roteiro (look.palette): bg, surface, muted, light = texto, accent
+const PALETTES = {
+  neon_roxo: ['#0E0620', '#1C1035', '#9B8BC4', '#F6F0FF', '#B44CFF'],
+  por_do_sol: ['#1A0B12', '#2A1420', '#C49A9A', '#FFF4EC', '#FF7A3D'],
+  verde_menta: ['#06140F', '#10251C', '#8FB5A3', '#F0FFF7', '#2EE59D'],
+  vermelho_forte: ['#140606', '#261010', '#C29090', '#FFF2F2', '#FF3B3B'],
+  creme_laranja: ['#F4EDE1', '#FFFFFF', '#6E6458', '#1A1410', '#FF6A1A'],
+  preto_amarelo: ['#0A0A0A', '#1A1A1A', '#A3A3A3', '#FFFFFF', '#FFD400'],
+  rosa_choque: ['#16061A', '#26102C', '#C49AC8', '#FFF0FB', '#FF3EA5'],
+  oceano_profundo: ['#041722', '#0B2637', '#8FB0C2', '#EEF8FF', '#3FD0FF'],
+  terra_quente: ['#1C130C', '#2B1E14', '#B8A08A', '#FFF6EC', '#E0A458'],
+  branco_minimal: ['#FAFAFA', '#FFFFFF', '#6B6B6B', '#111111', '#FF4D2E'],
+  vinho_dourado: ['#1A0710', '#2A0F1C', '#C4A0AE', '#FFF5F0', '#E8B84A'],
+  lima_eletrico: ['#0B0F04', '#172008', '#A8B88A', '#F8FFEC', '#B6FF2E'],
+};
 
 function useFonts(fonts) {
   const [handle] = useState(() => delayRender('fonts'));
   useEffect(() => {
     const fams = [...new Set([fonts.display, fonts.body, fonts.mono].filter(Boolean))];
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?${fams.map((f) => `family=${encodeURIComponent(f)}:wght@400;500;700`).join('&')}&${CAP_FONTS_CSS}&display=block`;
-    document.head.appendChild(link);
+    // uma folha por família: fonte que só tem peso 400 (ex.: Archivo Black) não derruba as outras
+    const load = (href) => new Promise((res) => {
+      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href;
+      l.onload = () => res(true); l.onerror = () => res(false); document.head.appendChild(l);
+    });
+    const one = async (f) => (await load(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(f)}:wght@400;500;700&display=block`))
+      || load(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(f)}&display=block`);
     const done = () => continueRender(handle);
-    const t = setTimeout(done, 8000); // sem internet: segue com a fonte do sistema
-    link.onload = () => document.fonts.ready.then(() => Promise.all([...fams.map((f) => document.fonts.load(`700 40px "${f}"`)), document.fonts.load('400 40px "Permanent Marker"'), document.fonts.load('italic 800 40px "Playfair Display"'), document.fonts.load('400 40px "Bebas Neue"')])).finally(() => { clearTimeout(t); done(); });
-    link.onerror = () => { clearTimeout(t); done(); };
+    const t = setTimeout(done, 9000); // sem internet: segue com a fonte do sistema
+    Promise.all([...fams.map(one), load(`https://fonts.googleapis.com/css2?${CAP_FONTS_CSS}&display=block`)])
+      .then(() => document.fonts.ready)
+      .then(() => Promise.all([...fams.map((f) => document.fonts.load(`700 40px "${f}"`)), document.fonts.load('400 40px "Permanent Marker"'), document.fonts.load('italic 800 40px "Playfair Display"'), document.fonts.load('400 40px "Bebas Neue"')]))
+      .finally(() => { clearTimeout(t); done(); });
   }, []);
 }
 
@@ -61,6 +82,52 @@ function Hi({ text = '', hi, color, underline, frame = 0 }) {
 // ---------- fundo, topo, transição e legenda ----------
 function Background({ c }) {
   const frame = useCurrentFrame();
+  if (STYLE !== 'creme' && BG !== 'pontos') {
+    const base = { background: c.bg };
+    if (BG === 'aurora') return (
+      <AbsoluteFill style={base}>
+        {[0, 1, 2].map((k) => {
+          const x = 50 + Math.sin(frame / (70 + k * 25) + k * 2) * 35, y = 30 + k * 22 + Math.cos(frame / (90 + k * 20) + k) * 12;
+          return <div key={k} style={{ position: 'absolute', left: `${x}%`, top: `${y}%`, width: 620, height: 620, marginLeft: -310, marginTop: -310, borderRadius: '50%', background: k === 1 ? c.light : c.accent, opacity: k === 1 ? 0.07 : 0.26, filter: 'blur(110px)' }} />;
+        })}
+      </AbsoluteFill>
+    );
+    if (BG === 'grade') {
+      const off = (frame * 2.2) % 60;
+      return (
+        <AbsoluteFill style={base}>
+          <AbsoluteFill style={{ background: `linear-gradient(180deg, ${c.bg} 0%, ${c.accent}33 48%, ${c.bg} 49%)` }} />
+          <div style={{ position: 'absolute', left: -400, right: -400, top: 640, height: 900, transform: 'perspective(500px) rotateX(62deg)', transformOrigin: 'top', backgroundImage: `linear-gradient(${c.accent}88 2px, transparent 2px), linear-gradient(90deg, ${c.accent}88 2px, transparent 2px)`, backgroundSize: '60px 60px', backgroundPosition: `0 ${off}px`, opacity: 0.55 }} />
+          <div style={{ position: 'absolute', left: 260, top: 470, width: 200, height: 200, borderRadius: '50%', background: `linear-gradient(180deg, ${c.accent}, ${c.accent}00)`, opacity: 0.5, filter: 'blur(2px)' }} />
+        </AbsoluteFill>
+      );
+    }
+    if (BG === 'ondas') return (
+      <AbsoluteFill style={base}>
+        {Array.from({ length: 7 }, (_, k) => (
+          <div key={k} style={{ position: 'absolute', left: -200, right: -200, top: 120 + k * 170, height: 90, borderRadius: 90, background: k % 2 ? c.accent : c.light, opacity: k % 2 ? 0.12 : 0.04, transform: `translateX(${Math.sin(frame / 40 + k) * 80}px) rotate(${-8 + Math.sin(frame / 60 + k) * 4}deg)` }} />
+        ))}
+      </AbsoluteFill>
+    );
+    if (BG === 'holofote') return (
+      <AbsoluteFill style={base}>
+        <AbsoluteFill style={{ background: `conic-gradient(from ${180 + Math.sin(frame / 50) * 14}deg at 50% -10%, transparent 0deg, ${c.accent}40 ${168}deg, ${c.light}22 180deg, ${c.accent}40 192deg, transparent 360deg)` }} />
+        <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 100%, ${c.accent}22, transparent 60%)` }} />
+      </AbsoluteFill>
+    );
+    if (BG === 'papel') return (
+      <AbsoluteFill style={base}>
+        <AbsoluteFill style={{ backgroundImage: `repeating-linear-gradient(0deg, ${c.muted}18 0 1px, transparent 1px 44px)`, backgroundPosition: `0 ${-frame * 0.4}px` }} />
+        <div style={{ position: 'absolute', left: 70, top: 0, bottom: 0, width: 2, background: `${c.accent}55` }} />
+      </AbsoluteFill>
+    );
+    if (BG === 'raios') return (
+      <AbsoluteFill style={base}>
+        <div style={{ position: 'absolute', left: -640, top: -640, width: 2000, height: 2560, background: `repeating-conic-gradient(from ${frame * 0.4}deg at 50% 50%, ${c.accent}22 0deg 9deg, transparent 9deg 18deg)` }} />
+        <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 45%, transparent 20%, ${c.bg} 75%)` }} />
+      </AbsoluteFill>
+    );
+  }
   if (STYLE === 'creme') return (
     <AbsoluteFill style={{ background: c.bg }}>
       <AbsoluteFill style={{ backgroundImage: `radial-gradient(${c.light}30 1.6px, transparent 1.6px)`, backgroundSize: '26px 26px', backgroundPosition: `0 ${-frame * 0.25}px` }} />
@@ -524,7 +591,12 @@ function Music({ src, audio, starts, fps }) {
 
 export function Reel({ script, brand: rawBrand, audio, music }) {
   STYLE = rawBrand.style === 'creme' ? 'creme' : 'tech';
-  const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: rawBrand.colors.accent === '#00C2FF' ? '#FF6A1A' : rawBrand.colors.accent } } : rawBrand;
+  const look = rawBrand.look;
+  BG = STYLE !== 'creme' && look?.background ? look.background : 'pontos';
+  const pal = STYLE !== 'creme' && look && PALETTES[look.palette];
+  const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: rawBrand.colors.accent === '#00C2FF' ? '#FF6A1A' : rawBrand.colors.accent } }
+    : pal ? { ...rawBrand, colors: { bg: pal[0], surface: pal[1], muted: pal[2], light: pal[3], accent: pal[4] }, fonts: { ...rawBrand.fonts, display: look.font || rawBrand.fonts.display }, mascot: look.mascot === false ? false : rawBrand.mascot }
+    : rawBrand;
   useFonts(brand.fonts);
   const { fps } = useVideoConfig();
   const durs = audio.map((a) => Math.ceil(a.duration * fps));
