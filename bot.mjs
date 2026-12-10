@@ -542,7 +542,7 @@ const themesBusy = new Set();
 const themesLastTry = new Map();
 function themesMsg(c, bank) {
   const rev = bank.review || [];
-  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. ${x.kind ? `[${x.kind}] ` : ''}"${x.hook}"\n      ${x.theme}${x.overlay ? `\n      📺 ${x.overlay}` : ''}${x.source ? `\n      🔎 ${x.source}` : ''}`; });
+  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. ${x.kind ? `[${x.kind}] ` : ''}"${x.hook}"\n      ${x.theme}${x.value ? `\n      💡 ${x.value}` : ''}${x.overlay ? `\n      📺 ${x.overlay}` : ''}${x.source ? `\n      🔎 ${x.source}` : ''}`; });
   const warn = bank.noResults ? `\n⚠️ ${c.name} não tem resultados próprios: o desafio usa os números reais da conta na hora de postar, e os casos são de terceiros (confira a fonte 🔎). Quando a marca tiver um resultado real: /resultados <resultado>.` : '';
   return `🗂️ Temas de ${c.name} para a agenda (${rev.length})${warn}\nToque no número para cortar (❌) ou trazer de volta (✅). Depois toque em Aprovar: a agenda só usa os aprovados, nesta ordem.\n\n${lines.join('\n\n')}`;
 }

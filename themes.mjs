@@ -15,9 +15,9 @@ export const saveBank = (clientId, bank) => kvSet(`themes:${clientId}`, bank);
 export const approvedLeft = (bank) => (bank?.items || []).filter((x) => x.status === 'ok').length;
 export const pendingCount = (bank) => (bank?.items || []).filter((x) => x.status === 'pending').length;
 
-export const THEMES_V = 3; // versão do gerador: lote antigo pendente é refeito
+export const THEMES_V = 4; // versão do gerador: lote antigo pendente é refeito
 const Batch = z.object({ items: z.array(z.object({
-  kind: z.enum(['desafio', 'caso', 'processo', 'resultado']), hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(),
+  kind: z.enum(['desafio', 'caso', 'processo', 'resultado']), hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(), value: z.string(), hook_score: z.number(), value_score: z.number(),
 })) });
 
 /** Resultados reais do cliente: brand.json "results" + o que o admin cadastrou (/resultados). */
@@ -59,7 +59,7 @@ export async function generateThemeBatch({ clientId, brandJson, stats = null, on
   const api = makeApi(clientId, onBudgetAlert);
   const cases = results.length ? '' : await publicCases(api, brandJson);
   const msg = await api.parse({
-    model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 6000, output_config: { effort: 'medium', format: zodOutputFormat(Batch) },
+    model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 10000, output_config: { effort: 'medium', format: zodOutputFormat(Batch) },
     messages: [{ role: 'user', content:
       `MARCA:\n${brandJson}\n\n` +
       (results.length ? `RESULTADOS REAIS DA MARCA (a ÚNICA fonte de números em 1ª pessoa):\n${results.map((r) => `- ${r}`).join('\n')}\n\n`
@@ -67,10 +67,11 @@ export async function generateThemeBatch({ clientId, brandJson, stats = null, on
       `CONTA DO INSTAGRAM DA MARCA HOJE: ${stats ? `${stats.followers} seguidores, ${stats.posts} posts, ${stats.views} views somadas nos últimos vídeos (melhor vídeo: ${stats.best})` : 'conta nova ou sem dados'}.\n\n` +
       (virals ? `GANCHOS VIRAIS DO NICHO (copie a força e o tipo):\n${virals}\n\n` : '') +
       (used ? `JÁ USADOS OU CORTADOS (não repita):\n${used}\n\n` : '') +
-      `Crie ${BATCH} temas de reel, misturando 4 tipos (kind):\n` +
-      `- desafio (3 a 4 temas): série VERDADEIRA em 1ª pessoa, ex.: "Dia {dia} tentando bater 1 milhão de views só com vídeos feitos por IA". Use as lacunas {dia}, {views}, {seguidores} e {meta}: o agente troca pelos números REAIS da conta na hora de postar. Overlay: contador saindo do número real até a meta. Cada tema do desafio mostra um passo diferente do método.\n` +
-      `- caso (3 a 4): caso público real com número, contado como de terceiros, com a URL em source.\n` +
-      `- processo (1 a 2): fato real do jeito de trabalhar da marca com número que esteja no cadastro dela (prazo, etapas, formatos).\n` +
+      `REGRA CENTRAL de todo tema: (1) GANCHO forte e atrativo nos 3 primeiros segundos, de preferência um resultado com número e prazo; (2) o resto do vídeo ENTREGA VALOR real: quem assiste aprende ou leva algo que pode usar (passo a passo, método, erro a evitar, ferramenta).\n` +
+      `Crie ${BATCH + 4} temas de reel. Formatos possíveis (kind), sem cota fixa, use o que render o melhor gancho + valor:\n` +
+      `- desafio: série VERDADEIRA em 1ª pessoa, ex.: "Dia {dia} tentando bater 1 milhão de views só com vídeos feitos por IA". Use as lacunas {dia}, {views}, {seguidores} e {meta}: o agente troca pelos números REAIS da conta na hora de postar. Overlay: contador saindo do número real até a meta. Cada tema do desafio mostra um passo diferente do método.\n` +
+      `- caso: caso público real com número, contado como de terceiros, com a URL em source.\n` +
+      `- processo: fato real do jeito de trabalhar da marca com número que esteja no cadastro dela (prazo, etapas, formatos).\n` +
       `- resultado: só se houver RESULTADOS REAIS DA MARCA acima.\n` +
       `TODO tema é um GANCHO DE RESULTADO: uma isca forte com NÚMERO concreto e PRAZO, que dá vontade de saber como foi feito, ` +
       `e o resto do vídeo mostra o passo a passo de como chegou lá. Exemplos do nível exigido:\n${EXAMPLES}\n\n` +
@@ -78,10 +79,13 @@ export async function generateThemeBatch({ clientId, brandJson, stats = null, on
       `Todo número tem que estar nos resultados, nos casos ou no cadastro acima, ou ser uma lacuna do desafio. pt-BR, fala natural.\n` +
       `Campos: hook = a 1ª frase falada (curta, com o número e o prazo, tom de conquista); theme = 1 linha do que o vídeo conta; ` +
       `overlay = o elemento na tela que prova o número (ex.: "contador 0 → 1.000.000 views", "gráfico de seguidores subindo", "notificações chegando"); ` +
-      `steps = 3 a 5 passos curtos do como; source = "resultado da marca" ou a URL do caso público; why = 1 linha.` }],
+      `steps = 3 a 5 passos curtos do como; source = "resultado da marca" ou a URL do caso público; why = 1 linha; ` +
+      `value = o que quem assiste aprende ou leva (1 linha); hook_score e value_score = nota de 0 a 10, seja duro (gancho fraco ou valor raso = nota baixa).` }],
   });
   check(msg, 'banco de temas');
-  const items = (msg.parsed_output?.items || []).slice(0, BATCH).map((x) => ({ ...x, status: 'pending' }));
+  // só ficam os que cumprem os dois critérios (gancho forte E valor), os melhores primeiro
+  const items = (msg.parsed_output?.items || []).filter((x) => x.hook_score >= 7 && x.value_score >= 7)
+    .sort((a, b) => (b.hook_score + b.value_score) - (a.hook_score + a.value_score)).slice(0, BATCH).map((x) => ({ ...x, status: 'pending' }));
   if (!items.length) throw new Error('banco de temas: a IA não devolveu temas');
   const kept = bank.items.filter((x) => x.status !== 'pending');
   bank.items = [...kept, ...items];
