@@ -310,6 +310,7 @@ ESTRUTURA: o mascote conta, em primeira pessoa, UMA virada que ele viveu, como u
 4) A PROVA (cenas 9-10): o resultado de novo, maior e com número.
 5) CTA (última): "Comenta PALAVRA que eu te mando X".
 Cada cena continua a frase da anterior: lida em sequência, a narração inteira é UMA história com começo, meio e fim.
+CONTINUIDADE VISUAL (o vídeo é UM plano contínuo, não cenas avulsas: cada clipe termina exatamente no quadro da cena seguinte): o mascote PERCORRE o mesmo cenário (da mesa para a prateleira, da prateleira para a parede...), os objetos que aparecem FICAM no cenário nas cenas seguintes (o celular da cena 2 continua na mesa na cena 5), e cada cena começa onde a anterior deixou o mascote. No image_prompt diga onde o mascote está no cenário e o que já está ali das cenas anteriores.
 Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 65 a 85 palavras de narração no total, vídeo de 25 a 32 segundos.
 
 {{COPY}}

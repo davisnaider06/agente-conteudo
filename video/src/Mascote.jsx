@@ -398,7 +398,8 @@ function cueFrame(cue, words, fps) {
 
 function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look }) {
   const frame = useCurrentFrame();
-  const punch = interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  // clipe encadeado (termina no 1º quadro do próximo): sem "soco" nem balanço, para a emenda ficar contínua
+  const punch = sh.chained ? 1 : interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
   const k = frame / Math.max(dur, 1);
   const o = sh.overlay || {};
   const clipFrames = (sh.dur || 4) * 30;
@@ -407,9 +408,9 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look }) {
   return (
     <AbsoluteFill style={{ background: '#000' }}>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
-      <AbsoluteFill style={{ transform: `scale(${punch + Math.sin(frame / 20) * 0.01}) translate(${Math.sin(frame / 17) * 6}px, ${Math.cos(frame / 23) * 5}px)` }}>
+      <AbsoluteFill style={{ transform: sh.chained ? undefined : `scale(${punch + Math.sin(frame / 20) * 0.01}) translate(${Math.sin(frame / 17) * 6}px, ${Math.cos(frame / 23) * 5}px)` }}>
         {sh.clip
-          ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={Math.min(1, Math.max(0.55, clipFrames / dur))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={sh.chained ? Math.min(2, Math.max(0.8, clipFrames / dur)) : Math.min(1, Math.max(0.55, clipFrames / dur))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Img src={staticFile(sh.img)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${1.05 + k * 0.1})` }} /> : null}
       </AbsoluteFill>
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 75%, rgba(0,0,0,0.4) 100%)' }} />

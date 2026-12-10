@@ -285,9 +285,22 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const sh = script.shots[i];
     try {
       const veo = /veo/.test(vidModel);
-      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot is a RIGID plastic toy animated like stop-motion: it hops, tilts, turns, waddles on its four legs and swings its block arms, with a small anticipation before the move and a little settle after it. Its box body NEVER bends, stretches, squashes, melts or changes proportions, eyes stay the same black rectangles, no new body parts. One clear action per clip. Camera never static: slow ~4% push-in, or a quick whip pan at the start. No speech, no new text.`;
+      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot is a RIGID plastic toy animated like stop-motion: it hops, tilts, turns, waddles on its four legs and swings its block arms, with a small anticipation before the move and a little settle after it. Its box body NEVER bends, stretches, squashes, melts or changes proportions, eyes stay the same black rectangles, no new body parts. One clear action per clip. Camera never static. No speech, no new text.`;
       const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p', negative_prompt: NEG } : { prompt, image_url: urls[i], duration: '5' };
-      const r = await falRun(vidModel, key, body, 420000);
+      // continuidade: o clipe vai do quadro desta cena ATÉ o quadro da próxima (primeiro e último quadro),
+      // então um corte termina exatamente onde o outro começa (um plano contínuo, sem cenas avulsas)
+      const next = urls[i + 1];
+      let r = null;
+      if (veo && typeof next === 'string' && process.env.MASCOT_CHAIN !== 'off') {
+        try {
+          r = await falRun(vidModel.replace('image-to-video', 'first-last-frame-to-video'), key, {
+            prompt: `${prompt} ONE continuous shot: the camera travels smoothly from the first frame to the last frame while the mascot walks or hops into its next position; no cut, no fade.`,
+            first_frame_url: urls[i], last_frame_url: next, aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p', negative_prompt: NEG,
+          }, 420000);
+          if (r.video?.url) sh.chained = true;
+        } catch (e) { if (e.fatal) throw e; console.error(`clipe ${i + 1} encadeado falhou, indo sem encadear:`, e.message); r = null; }
+      }
+      if (!r?.video?.url) r = await falRun(vidModel, key, body, 420000);
       if (!r.video?.url) throw new Error('sem vídeo');
       await download(r.video.url, path.join(dir, `s${i}.mp4`));
       if (fixClip(path.join(dir, `s${i}.mp4`))) console.error(`clipe ${i + 1}: tinha faixa/fora de 9:16, cortado`);
