@@ -114,7 +114,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
     const names = (sh.characters || []).map((n) => n.toLowerCase()).filter((n) => looks[n]);
     const cast = names.map((n) => `${n}: ${looks[n]}`).join('; ');
     const withRefs = names.filter((n) => refs[n]);
-    const prompt = `${STYLE}. ${sh.image_prompt}${cast ? `. Characters (keep them exactly as in the reference images): ${cast}` : ''}`;
+    const prompt = `${STYLE}. ${sh.image_prompt}. Strong, specific facial expression for this moment (not neutral)${cast ? `. Characters (keep the same identity, face shape, hair and clothes as in the reference images, but NOT the same expression or pose): ${cast}` : ''}`;
     const r = withRefs.length
       ? await falRun(editModel, key, { prompt, image_urls: withRefs.map((n) => refs[n]), aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' })
       : await falRun(imgModel, key, { prompt, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
@@ -143,7 +143,8 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
       const who = (script.characters.find((c) => c.name.toLowerCase() === (sh.speaker || '').toLowerCase()));
       const speech = isNarr(sh) ? 'No one speaks; only ambient sound effects of the scene.'
         : `${who ? `The ${who.voice.replace('_', ' ').replace('homem', 'man').replace('mulher', 'woman').replace('jovem', 'young').replace('adulto', 'adult').replace('adulta', 'adult').replace('idoso', 'old').replace('idosa', 'old').replace('crianca', 'child')} character ${who.name}` : 'The main character'} speaks in Brazilian Portuguese, with clear lip sync and emotion: "${sh.line}"`;
-      const prompt = `${sh.motion || 'characters move naturally, camera slowly pushes in'}. ${veo ? speech + ' Natural ambient sound effects. No background music, no subtitles, no text on screen.' : ''} Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`;
+      const acting = 'Facial expressions change visibly during the clip to match the emotion of the line (eyebrows, eyes, mouth, cheeks), exaggerated Pixar-style acting, blinking, head and hand gestures.';
+      const prompt = `${sh.motion || 'characters move naturally, camera slowly pushes in'}. ${acting} ${veo ? speech + ' Natural ambient sound effects. No background music, no subtitles, no text on screen.' : ''} Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`;
       const body = veo
         ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 6}s`, generate_audio: true, resolution: '720p' }
         : { prompt, image_url: urls[i], duration: '5' };

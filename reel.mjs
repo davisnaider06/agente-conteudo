@@ -135,9 +135,9 @@ CENAS (shots): CADA CENA VIRA UM CLIPE DE VÍDEO ANIMADO COM SOM (4 a 8 segundos
 - speaker: o name do personagem que fala a line no clipe, ou "narrador" para narração em off (use pouco: no máximo 1 ou 2 cenas, ex.: "Anos depois...").
 - line: a fala, natural, coloquial, em português do Brasil, de 6 a 16 palavras (o clipe dura no máximo 8 segundos). Pode ter gíria leve. Sem emoji.
 - characters: names dos personagens que aparecem na imagem (quem fala tem que aparecer, de preferência de frente para a câmera).
-- image_prompt EM INGLÊS (25 a 50 palavras): o PRIMEIRO QUADRO do clipe: enquadramento (close-up, medium shot, over the shoulder, wide shot), pose, expressão facial exagerada, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente). Quem fala aparece com o rosto visível. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
+- image_prompt EM INGLÊS (25 a 50 palavras): o PRIMEIRO QUADRO do clipe: enquadramento (close-up, medium shot, over the shoulder, wide shot), pose, a EMOÇÃO EXATA do rosto nesse momento (furious, crying, shocked jaw drop, smug smirk, terrified, laughing) diferente em cada cena, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente). Quem fala aparece com o rosto visível. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
 - animate: true em TODAS as cenas.
-- motion EM INGLÊS (15 a 30 palavras): a atuação e a câmera durante o clipe (ex.: "he slams the table and leans forward angrily, camera slowly pushes in"). Não repita a fala aqui.
+- motion EM INGLÊS (15 a 30 palavras): a atuação (como a expressão MUDA durante o clipe, ex.: "his smile fades into shock") e a câmera durante o clipe (ex.: "he slams the table and leans forward angrily, camera slowly pushes in"). Não repita a fala aqui.
 1ª cena: gancho forte que prende em 2 segundos (fala ou ação impactante). Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
 
 LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
