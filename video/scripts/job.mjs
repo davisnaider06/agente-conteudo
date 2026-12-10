@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
-import { prepareStory, storyTtsScenes } from './story.mjs';
+import { prepareStory, storyTtsScenes, clipSeconds, estimateWords, isNarr } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -69,8 +69,14 @@ try {
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
   const story = job.script.kind === 'historia';
-  // história: cada fala vira uma "cena" de narração com a voz do personagem
-  const ttsJob = story ? { ...job, script: { scenes: storyTtsScenes(job.script) } } : job;
+  const veo = story && /veo/.test(job.images?.storyVideo || 'veo');
+  // história com Veo: a fala dos personagens vem do próprio clipe; só o narrador usa a voz (TTS)
+  // história sem Veo: cada fala vira uma "cena" de narração com a voz do personagem
+  const narrIdx = veo ? job.script.shots.map((sh, i) => (isNarr(sh) ? i : -1)).filter((i) => i >= 0) : null;
+  const ttsJob = !story ? job
+    : veo ? { ...job, script: { scenes: narrIdx.map((i) => ({ narration: job.script.shots[i].line, tail: 0.3 })) } }
+    : { ...job, script: { scenes: storyTtsScenes(job.script) } };
+  if (veo) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.line); }); // ajustado depois para o narrador
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
   // imagens/clipes do fal rodam em paralelo com a narração
@@ -85,9 +91,18 @@ try {
       const words = ws.map((w) => { const st = t; t += 0.36; return { text: w, start: st, end: t }; });
       return { audio: null, words, duration: Math.max(s.min || 0, t + (s.tail ?? 0.45)) };
     });
-  } else {
+  } else if (ttsJob.script.scenes.length) {
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
     audio = JSON.parse(fs.readFileSync(path.join(PUB, 'words.json'), 'utf8'));
+  } else audio = [];
+  if (veo) {
+    // um item de áudio por corte: narrador = mp3 do TTS; personagem = som do clipe (legenda com tempos estimados)
+    const narr = new Map(narrIdx.map((i, k) => [i, audio[k]]));
+    audio = job.script.shots.map((sh, i) => {
+      const a = narr.get(i);
+      if (a) return { ...a, duration: sh.dur, narr: true }; // clipe já foi pedido com sh.dur
+      return { audio: null, words: estimateWords(sh.line, sh.dur), duration: sh.dur };
+    });
   }
 
   let imgWarns = [];

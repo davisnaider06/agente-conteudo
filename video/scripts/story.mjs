@@ -55,6 +55,22 @@ const VOICES = {
   crianca: { provider: 'edge', voice: 'pt-BR-FranciscaNeural', rate: '+16%', pitch: '+28Hz' },
 };
 
+const nWords = (t) => t.split(/\s+/).filter(Boolean).length;
+/** Duração do clipe (Veo aceita 4, 6 ou 8 s) a partir do tamanho da fala. */
+export function clipSeconds(line, minSec = 0) {
+  const need = Math.max(minSec, nWords(line) / 2.6 + 1.4);
+  return need <= 4 ? 4 : need <= 6 ? 6 : 8;
+}
+/** Tempos aproximados das palavras dentro do clipe (a fala é gerada pelo próprio vídeo). */
+export function estimateWords(line, dur) {
+  const ws = line.split(/\s+/).filter(Boolean);
+  const start = 0.5, span = Math.min(dur - 1.0, ws.length * 0.42);
+  const step = span / Math.max(ws.length, 1);
+  return ws.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 1) * step }));
+}
+const isNarr = (sh) => !sh.speaker || sh.speaker.toLowerCase() === 'narrador';
+export { isNarr };
+
 /** Monta o job de narração: uma "cena" por corte, com a voz do personagem que fala. */
 export function storyTtsScenes(script) {
   const byName = Object.fromEntries(script.characters.map((c) => [c.name.toLowerCase(), c]));
@@ -80,7 +96,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   const key = cfg.fal;
   const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
-  const vidModel = cfg.storyVideo || 'fal-ai/kling-video/v2.5-turbo/standard/image-to-video';
+  const vidModel = cfg.storyVideo || 'fal-ai/veo3.1/lite/image-to-video';
   const looks = Object.fromEntries(script.characters.map((c) => [c.name.toLowerCase(), c.look]));
 
   // 1) folha de referência de cada personagem (mantém o rosto igual em todos os cortes)
@@ -123,7 +139,15 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   await pool(anim, 7, async (i) => {
     const sh = script.shots[i];
     try {
-      const r = await falRun(vidModel, key, { prompt: `${sh.motion || 'characters move naturally, camera slowly pushes in'}. Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`, image_url: urls[i], duration: '5' }, 420000);
+      const veo = /veo/.test(vidModel);
+      const who = (script.characters.find((c) => c.name.toLowerCase() === (sh.speaker || '').toLowerCase()));
+      const speech = isNarr(sh) ? 'No one speaks; only ambient sound effects of the scene.'
+        : `${who ? `The ${who.voice.replace('_', ' ').replace('homem', 'man').replace('mulher', 'woman').replace('jovem', 'young').replace('adulto', 'adult').replace('adulta', 'adult').replace('idoso', 'old').replace('idosa', 'old').replace('crianca', 'child')} character ${who.name}` : 'The main character'} speaks in Brazilian Portuguese, with clear lip sync and emotion: "${sh.line}"`;
+      const prompt = `${sh.motion || 'characters move naturally, camera slowly pushes in'}. ${veo ? speech + ' Natural ambient sound effects. No background music, no subtitles, no text on screen.' : ''} Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`;
+      const body = veo
+        ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 6}s`, generate_audio: true, resolution: '720p' }
+        : { prompt, image_url: urls[i], duration: '5' };
+      const r = await falRun(vidModel, key, body, 420000);
       const url = r.video?.url;
       if (!url) throw new Error('sem vídeo');
       await download(url, path.join(dir, `s${i}.mp4`));

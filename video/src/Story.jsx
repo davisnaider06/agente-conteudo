@@ -43,7 +43,7 @@ function Shot({ sh, a, dur, i, accent }) {
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
       <AbsoluteFill style={{ transform: `scale(${punch})` }}>
         {sh.clip
-          ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ? <OffthreadVideo src={staticFile(sh.clip)} muted={!sh.dur} volume={a.narr ? 0.35 : 1} playbackRate={sh.dur ? 1 : Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Still src={sh.img} dur={dur} i={i} /> : null}
       </AbsoluteFill>
       {/* vinheta para a legenda ler bem sobre qualquer imagem */}
