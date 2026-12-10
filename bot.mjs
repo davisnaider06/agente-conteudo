@@ -14,7 +14,7 @@ import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
-import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW } from './themes.mjs';
+import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -482,7 +482,7 @@ async function agendaTick() {
     const plan = planOf(c);
     if (!plan?.active || !PLANS[plan.freq]) continue;
     const bk = bankOf(c.id);
-    if ((!bk || now - (bk.batchAt ?? 0) > 7 * 24 * 3600e3) && hasBrand(c)) refillThemes(c); // lote semanal de temas para o admin
+    if ((!bk || bk.v !== THEMES_V || now - (bk.batchAt ?? 0) > 7 * 24 * 3600e3) && hasBrand(c)) refillThemes(c); // lote semanal de temas para o admin
     const reel = state.reels[c.id];
     const b = botFor(reel?.only ?? ownBotOf(c));
     try {
@@ -537,8 +537,9 @@ const themesBusy = new Set();
 const themesLastTry = new Map();
 function themesMsg(c, bank) {
   const rev = bank.review || [];
-  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. ${x.theme}\n      🎣 "${x.hook}"`; });
-  return `🗂️ Temas de ${c.name} para a agenda (${rev.length})\nToque no número para cortar (❌) ou trazer de volta (✅). Depois toque em Aprovar: a agenda só usa os aprovados, nesta ordem.\n\n${lines.join('\n\n')}`;
+  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. "${x.hook}"\n      ${x.theme}${x.overlay ? `\n      📺 ${x.overlay}` : ''}${x.source ? `\n      🔎 ${x.source}` : ''}`; });
+  const warn = bank.noResults ? `\n⚠️ ${c.name} não tem resultados próprios cadastrados, então os números vêm de casos públicos (confira a fonte 🔎). Para ganchos em 1ª pessoa com números da marca: /resultados <resultado real>.` : '';
+  return `🗂️ Temas de ${c.name} para a agenda (${rev.length})${warn}\nToque no número para cortar (❌) ou trazer de volta (✅). Depois toque em Aprovar: a agenda só usa os aprovados, nesta ordem.\n\n${lines.join('\n\n')}`;
 }
 function themesKb(c, bank) {
   const btns = (bank.review || []).map((i, n) => InlineKeyboard.text(`${bank.items[i].status === 'cut' ? '❌' : '✅'} ${n + 1}`, `tmx:${c.id}:${i}`));
@@ -652,6 +653,7 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
 /concorrentes, /pesquisa: análise do nicho
 /agendados: o que está programado
 /temas: lote de temas para aprovar (a agenda só usa os aprovados); /temas ver: fila aprovada
+/resultados: resultados reais da marca (números dos ganchos)
 /estilo: visual dos reels (tech, creme, historia ou mascote)` : ''));
   });
 
@@ -946,6 +948,16 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       await ctx.reply(`📊 ${c.name}\n\n${r.summary}\n\nIdeias na fila:\n${ideas}${r.notes.length ? `\n\nAvisos: ${r.notes.join('; ')}` : ''}\n\n💰 US$ ${r.costUsd.toFixed(3)}`);
     } catch (e) { await ctx.reply(`❌ Pesquisa falhou: ${e.message}`); }
     finally { ctx.api.deleteMessage(ctx.chat.id, st.message_id).catch(() => {}); }
+  });
+
+  bot.command('resultados', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const arg = ctx.match.trim(), list = kvGet(`results:${c.id}`, []);
+    if (arg.toLowerCase() === 'limpar') { kvSet(`results:${c.id}`, []); return ctx.reply(`🧹 Resultados de ${c.name} apagados.`); }
+    if (!arg) return ctx.reply(`📈 Resultados reais de ${c.name} (os temas só usam números daqui em 1ª pessoa):\n${list.map((r, i) => `${i + 1}. ${r}`).join('\n') || 'nenhum'}\n\nAdicione: /resultados Bati 1 milhão de views no reel X em 7 dias\nApagar todos: /resultados limpar\nDepois: /temas para gerar um lote novo.`);
+    list.push(arg); kvSet(`results:${c.id}`, list.slice(-30));
+    ctx.reply(`✅ Resultado salvo (${list.length}). Mande /temas para gerar um lote novo usando ele.`);
   });
 
   bot.command('temas', async (ctx) => {

@@ -10,39 +10,72 @@ import { viralList } from './viral.mjs';
 export const BATCH = Number(process.env.THEMES_PER_BATCH ?? 10);
 export const LOW = 2; // aprovados restantes que disparam um lote novo
 
-const Batch = z.object({ items: z.array(z.object({ theme: z.string(), hook: z.string(), why: z.string() })) });
+export const THEMES_V = 2; // versão do gerador: lote antigo pendente é refeito
+const Batch = z.object({ items: z.array(z.object({
+  hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(),
+})) });
 
-export const bankOf = (clientId) => kvGet(`themes:${clientId}`, null);
-export const saveBank = (clientId, bank) => kvSet(`themes:${clientId}`, bank);
-export const approvedLeft = (bank) => (bank?.items || []).filter((x) => x.status === 'ok').length;
-export const pendingCount = (bank) => (bank?.items || []).filter((x) => x.status === 'pending').length;
+/** Resultados reais do cliente: brand.json "results" + o que o admin cadastrou (/resultados). */
+export function resultsOf(clientId, brandJson) {
+  let fromBrand = [];
+  try { fromBrand = JSON.parse(brandJson).results || []; } catch {}
+  return [...fromBrand, ...kvGet(`results:${clientId}`, [])].filter(Boolean);
+}
 
-/** Gera um lote novo de temas e acrescenta ao banco como "pending" (o admin corta e aprova). */
+const EXAMPLES = `- "Eu bati 1 milhão de visualizações pela primeira vez essa semana!" (overlay: contador 0 → 1.000.000) e depois o passo a passo de como fez
+- "O Claude me fez viralizar em uma semana" e depois os passos
+- "Fechei 3 contratos em 7 dias com um vídeo de 30 segundos" (overlay: notificações de contrato chegando)`;
+
+/** Casos públicos verificáveis do nicho (web search), usados quando o cliente não tem resultado cadastrado. */
+async function publicCases(api, brandJson) {
+  const messages = [{ role: 'user', content:
+    `MARCA:\n${brandJson}\n\nPesquise na web (até 4 buscas) CASOS REAIS e recentes do nicho desta marca, com NÚMERO concreto e verificável: ` +
+    `vídeos/campanhas que bateram X visualizações, marcas que cresceram X seguidores, filmes feitos com IA que viralizaram, resultados de produtoras e criadores. ` +
+    `Liste até 10 casos: quem, o número, em quanto tempo, como fez (2-3 passos) e a URL da fonte. Só casos com fonte; nada inventado.` }];
+  let msg;
+  for (let i = 0; i < 4; i++) {
+    msg = await api.create({ model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 6000, output_config: { effort: 'low' },
+      tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 4 }], messages });
+    if (msg.stop_reason !== 'pause_turn') break;
+    messages.push({ role: 'assistant', content: msg.content });
+  }
+  check(msg, 'casos públicos');
+  return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+}
+
+/** Gera um lote novo de temas (gancho de RESULTADO com número + passo a passo) e acrescenta ao banco como "pending". */
 export async function generateThemeBatch({ clientId, brandJson, onBudgetAlert }) {
   const bank = bankOf(clientId) || { items: [] };
-  const used = bank.items.filter((x) => x.status !== 'pending').slice(-30).map((x) => `- ${x.theme}`).join('\n');
+  if (bank.v !== THEMES_V) for (const x of bank.items) if (x.status === 'ok') x.status = 'cut'; // temas do gerador antigo saem da fila
+  const used = bank.items.filter((x) => x.status !== 'pending').slice(-30).map((x) => `- ${x.hook || x.theme}`).join('\n');
   const virals = viralList(clientId).slice(0, 6)
-    .map((v, i) => `${i + 1}. ${v.topic} | gancho: "${v.hook}" | fórmula: ${v.hook_formula} | por que funciona: ${v.why_works}`).join('\n');
+    .map((v, i) => `${i + 1}. gancho: "${v.hook}" | fórmula: ${v.hook_formula} | por que funciona: ${v.why_works}`).join('\n');
+  const results = resultsOf(clientId, brandJson);
   const api = makeApi(clientId, onBudgetAlert);
+  const cases = results.length ? '' : await publicCases(api, brandJson);
   const msg = await api.parse({
-    model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 4000, output_config: { effort: 'medium', format: zodOutputFormat(Batch) },
+    model: process.env.THEME_MODEL || 'claude-sonnet-5-5', max_tokens: 6000, output_config: { effort: 'medium', format: zodOutputFormat(Batch) },
     messages: [{ role: 'user', content:
-      `MARCA (o que ela vende e para quem):\n${brandJson}\n\n` +
-      (virals ? `REELS VIRAIS DO NICHO (copie o TIPO de gancho e o ângulo, não o assunto):\n${virals}\n\n` : '') +
-      (used ? `TEMAS JÁ USADOS OU CORTADOS (não repita):\n${used}\n\n` : '') +
-      `Crie ${BATCH} temas de reel para esta marca, variados entre si. Cada tema precisa funcionar como mini-história animada, motion graphics ou mascote explicando.\n` +
-      `Regras: assunto do mundo da marca (o serviço que ela vende, dores e desejos do público dela, bastidores, resultados reais). Nada genérico de tecnologia. ` +
-      `Não invente clientes, números ou prêmios. pt-BR.\n` +
-      `theme: 1 linha concreta. hook: a 1ª frase do vídeo, curta e forte. why: por que vai prender, em 1 linha curta.` }],
+      `MARCA:\n${brandJson}\n\n` +
+      (results.length ? `RESULTADOS REAIS DA MARCA (a ÚNICA fonte de números em 1ª pessoa):\n${results.map((r) => `- ${r}`).join('\n')}\n\n`
+        : `A marca NÃO tem resultados próprios cadastrados. Use só estes CASOS PÚBLICOS (com fonte), contados como de terceiros ("Essa produtora...", "Um criador...") ou como lição para o público:\n${cases}\n\n`) +
+      (virals ? `GANCHOS VIRAIS DO NICHO (copie a força e o tipo):\n${virals}\n\n` : '') +
+      (used ? `JÁ USADOS OU CORTADOS (não repita):\n${used}\n\n` : '') +
+      `Crie ${BATCH} temas de reel. TODO tema é um GANCHO DE RESULTADO: uma isca forte com NÚMERO concreto e PRAZO, que dá vontade de saber como foi feito, ` +
+      `e o resto do vídeo mostra o passo a passo de como chegou lá. Exemplos do nível exigido:\n${EXAMPLES}\n\n` +
+      `PROIBIDO: tema explicativo ou genérico ("o que é IA", "dicas de vídeo", "a importância de..."), gancho sem número, número inventado. ` +
+      `Todo número tem que estar nos resultados ou casos acima. pt-BR, fala natural.\n` +
+      `Campos: hook = a 1ª frase falada (curta, com o número e o prazo, tom de conquista); theme = 1 linha do que o vídeo conta; ` +
+      `overlay = o elemento na tela que prova o número (ex.: "contador 0 → 1.000.000 views", "gráfico de seguidores subindo", "notificações chegando"); ` +
+      `steps = 3 a 5 passos curtos do como; source = "resultado da marca" ou a URL do caso público; why = 1 linha.` }],
   });
   check(msg, 'banco de temas');
   const items = (msg.parsed_output?.items || []).slice(0, BATCH).map((x) => ({ ...x, status: 'pending' }));
   if (!items.length) throw new Error('banco de temas: a IA não devolveu temas');
-  // lote anterior que não foi revisado sai: o novo substitui
   const kept = bank.items.filter((x) => x.status !== 'pending');
   bank.items = [...kept, ...items];
   bank.review = items.map((_, i) => kept.length + i); // itens do lote em revisão pelo admin
-  bank.batchAt = Date.now();
+  bank.batchAt = Date.now(); bank.v = THEMES_V; bank.noResults = !results.length;
   saveBank(clientId, bank);
   return { bank, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
@@ -54,6 +87,7 @@ export function takeApproved(clientId) {
   if (!it) return null;
   it.status = 'used'; it.usedAt = Date.now();
   saveBank(clientId, bank);
-  return { theme: it.theme, hook: it.hook, format: '', why: it.why, from: 'banco de temas' };
+  const theme = it.steps?.length ? `${it.theme}. Mostrar na tela: ${it.overlay}. Passo a passo: ${it.steps.join('; ')}. Fonte do número: ${it.source}` : it.theme;
+  return { theme, hook: it.hook, format: 'gancho de resultado + passo a passo', why: it.why, from: 'banco de temas' };
 }
 
