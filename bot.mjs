@@ -44,6 +44,7 @@ for (const k of kvKeys('brand:')) {
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
 state.reels ??= {};
 state.voiceJobs ??= {};
+state.customJobs ??= {}; // vídeo sob medida em andamento (token -> chat, nome, voz)
 state.viralJobs ??= {}; // análise de viral em andamento (token -> chat, arquivo ou link)
 state.doneSlots ??= {}; // último horário da agenda já resolvido (postado, pulado ou descartado) por cliente // comparação de vozes em andamento (token -> chat) // reel em andamento por cliente: roteiro -> render -> postagem
 const save = () => kvSet('state', state);
@@ -369,6 +370,49 @@ async function handleVoiceJob(req, res) {
   }
   const name = u.searchParams.get('sample') || 'voz';
   await bot.api.sendAudio(job.chatId, new InputFile(Buffer.concat(chunks), `${name}.mp3`), { title: name, performer: 'amostra' }).catch((e) => console.error('sendAudio', e.message));
+  return true;
+}
+
+// ---------- vídeo sob medida (composição escrita para um roteiro: video/custom/<nome>/ + video/src/custom/) ----------
+// /sobmedida <nome> [eleven|fish|edge]: gera a voz, sincroniza e renderiza no GitHub Actions; o MP4 volta aqui (não posta).
+async function startCustom(bot, chatId, c, only, name, provider) {
+  if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
+  const base = voiceFor(c);
+  let tts = base;
+  if (provider === 'eleven') {
+    if (!process.env.ELEVEN_API_KEY) return bot.api.sendMessage(chatId, '⚠️ Falta ELEVEN_API_KEY no Render (e, de preferência, ELEVEN_VOICE_ID com a voz escolhida).');
+    const mine = kvGet(`voice:${c.id}`);
+    tts = { provider: 'eleven', key: process.env.ELEVEN_API_KEY, voice: (mine?.provider === 'eleven' && mine.voice) || process.env.ELEVEN_VOICE_ID || null, model: process.env.ELEVEN_MODEL || 'eleven_multilingual_v2' };
+  } else if (provider === 'fish' && process.env.FISH_API_KEY) tts = base.provider === 'fish' ? base : { provider: 'fish', key: process.env.FISH_API_KEY, voice: (kvGet('voice:default') || {}).voice || process.env.FISH_VOICE_ID || null, model: process.env.FISH_MODEL || 's3-pro' };
+  else if (provider === 'edge') tts = { provider: 'edge', voice: 'pt-BR-AntonioNeural' };
+  const token = newJobToken();
+  state.customJobs[token] = { chatId, only, clientId: c.id, name, tts, startedAt: Date.now() }; save();
+  await dispatchRender(`${PUBLIC_URL}/reel/custom/${token}?t=${token}`);
+  await bot.api.sendMessage(chatId, `🎬 Vídeo sob medida "${name}" com voz ${voiceLabel(tts)}. Leva uns 8 a 12 minutos, te mando aqui.`);
+}
+
+async function handleCustomJob(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const m = u.pathname.match(/^\/reel\/custom\/([^/]+)$/);
+  if (!m) return false;
+  const job = state.customJobs[m[1]];
+  if (!job || u.searchParams.get('t') !== m[1]) { res.statusCode = 404; res.end('job not found'); return true; }
+  if (req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ mode: 'custom', name: job.name, tts: job.tts }));
+    return true;
+  }
+  const chunks = []; let size = 0;
+  for await (const ch of req) { size += ch.length; if (size > 80e6) { res.statusCode = 413; res.end(); return true; } chunks.push(ch); }
+  res.end('ok');
+  delete state.customJobs[m[1]]; save();
+  const bot = botFor(job.only);
+  const body = Buffer.concat(chunks);
+  if (u.searchParams.get('fail')) return bot.api.sendMessage(job.chatId, `❌ Vídeo sob medida falhou: ${body.toString().slice(0, 300)}`).catch(() => {});
+  const warn = u.searchParams.get('warn');
+  if (warn) await bot.api.sendMessage(job.chatId, `⚠️ ${warn}`).catch(() => {});
+  await bot.api.sendVideo(job.chatId, new InputFile(body, `${job.name}.mp4`), { supports_streaming: true, width: 1080, height: 1920, caption: `🎬 ${job.name} · voz ${voiceLabel(job.tts)}` })
+    .catch((e) => bot.api.sendMessage(job.chatId, `❌ Não consegui mandar o vídeo: ${e.message}`));
   return true;
 }
 
@@ -786,6 +830,14 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     ctx.reply(`🎙️ Voz de ${c.name}: ${voiceLabel(voiceFor(c))}`);
   });
 
+  bot.command('sobmedida', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const [name, prov] = ctx.match.trim().split(/\s+/);
+    if (!name || !/^[a-z0-9-]+$/.test(name)) return ctx.reply('Use: /sobmedida <nome> [eleven|fish|edge]\nEx.: /sobmedida creme-filme eleven\n(nome = pasta video/custom/<nome> no repositório)');
+    startCustom(bot, ctx.chat.id, c, only, name, (prov || '').toLowerCase()).catch((e) => ctx.reply(`❌ ${e.message}`));
+  });
+
   bot.command('vozes', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
@@ -1179,6 +1231,7 @@ http.createServer(async (req, res) => {
     if ((req.url || '').startsWith('/reel/job/') && await handleReelJob(req, res)) return;
     if ((req.url || '').startsWith('/reel/voices/') && await handleVoiceJob(req, res)) return;
     if ((req.url || '').startsWith('/reel/viral/') && await handleViralJob(req, res)) return;
+    if ((req.url || '').startsWith('/reel/custom/') && await handleCustomJob(req, res)) return;
   }
   catch (e) { console.error('reel job', e); if (!res.headersSent) { res.statusCode = 500; return res.end('erro'); } return; }
   // imagens guardadas no banco (o Instagram baixa daqui)

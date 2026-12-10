@@ -73,6 +73,38 @@ try {
     execFileSync('tar', ['-cf', OUT, '-C', dir, 'voice.wav', 'words.json']);
     process.exit(0);
   }
+  if (job.mode === 'custom') {
+    // vídeo sob medida: video/custom/<nome>/ (roteiro.txt + meta.json {comp}); composição em src/custom/.
+    // Voz nova (provedor do job), tempo de cada palavra, SFX/música (custom_prep.py) e render 1080x1920.
+    const dir = path.join(ROOT, 'custom', job.name);
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+    const rot = path.join(dir, 'roteiro.txt');
+    const lines = fs.readFileSync(rot, 'utf8').split('\n').map((l) => l.split('|')[0].trim()).filter(Boolean);
+    // texto só para a voz: sem aspas e sem CAIXA ALTA (sai soletrado); a legenda usa o roteiro original
+    const speech = lines.join(' ').replace(/[\"“”‘’']/g, '').replace(/\b[A-ZÀ-Ú]{3,}\b/g, (w) => w.toLowerCase());
+    const tmp = path.join(ROOT, 'out', 'custom');
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+    fs.rmSync(PUB, { recursive: true, force: true }); fs.mkdirSync(PUB, { recursive: true });
+    const tj = path.join(tmp, 'tts.json');
+    fs.writeFileSync(tj, JSON.stringify({ tts: job.tts, script: { scenes: [{ narration: speech, tail: 0.3 }] } }));
+    execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' });
+    execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), tj, tmp], { stdio: 'inherit' });
+    const mp3 = path.join(tmp, 'scene-0.mp3');
+    let words = JSON.parse(fs.readFileSync(path.join(tmp, 'words.json'), 'utf8'))[0].words;
+    if (job.tts?.provider !== 'eleven') {
+      // Fish/Edge não devolvem tempo real por palavra: mede no áudio com o whisper
+      const af = path.join(tmp, 'align.json');
+      execFileSync('python3', [path.join(ROOT, 'scripts', 'align.py'), af, mp3], { stdio: 'inherit' });
+      words = JSON.parse(fs.readFileSync(af, 'utf8'))[0]?.words || words;
+    }
+    const wf = path.join(tmp, 'words-all.json');
+    fs.writeFileSync(wf, JSON.stringify(words));
+    execFileSync('python3', [path.join(ROOT, 'scripts', 'custom_prep.py'), rot, mp3, wf, PUB], { stdio: 'inherit' });
+    execFileSync('node', [path.join(ROOT, 'scripts', 'custom_render.mjs'), meta.comp, PUB, OUT], { stdio: 'inherit' });
+    const warns = fs.existsSync(path.join(tmp, 'warnings.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'warnings.json'), 'utf8')) : [];
+    if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
+    process.exit(0);
+  }
   if (job.mode === 'voices') {
     // comparação de vozes: mesma frase em cada provedor, devolve um mp3 por vez
     const dir = path.join(ROOT, 'out', 'samples');
