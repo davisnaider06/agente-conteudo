@@ -16,7 +16,7 @@ import { critiqueReel } from './qa.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
 import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V, fillChallenge } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
-import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
+import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError, record } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
 import { OUT, hasBrand as hasBrandFile, brandWriteDir, brandDir } from './paths.mjs';
@@ -153,7 +153,7 @@ async function sendDraft(bot, chatId, client, post) {
 // ---------- reels ----------
 const REEL_WORDS = /\b(reels?|v[íi]deos?)\b/i;
 // render que nunca voltou (Actions caiu): libera depois de 20 min
-const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > (['historia', 'mascote'].includes(r.kind) ? 45 : 20) * 60e3; // clipes de IA demoram mais
+const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > (['historia', 'mascote'].includes(r.kind) || r.job?.auto ? 45 : 20) * 60e3; // clipes de IA demoram mais
 const botFor = (only) => bots.find((b) => b.only === only)?.bot ?? mainBot;
 
 async function produceReel(bot, chatId, client, opts, only) {
@@ -227,7 +227,7 @@ async function startRender(bot, chatId, client, quiet = false) {
   const reel = state.reels[client.id];
   if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
   if (['historia', 'mascote'].includes(reel.kind) && !process.env.FAL_KEY) return bot.api.sendMessage(chatId, '⚠️ A história animada precisa da chave FAL_KEY (fal.ai) no servidor. Peça ao suporte para configurar.');
-  reel.job = { token: newJobToken(), startedAt: Date.now() };
+  reel.job = { token: newJobToken(), startedAt: Date.now(), auto: !!autoFor(client) };
   reel.renders = (reel.renders ?? 0) + 1;
   reel.status = 'rendering'; reel.chatId = chatId; save();
   const jobUrl = `${PUBLIC_URL}/reel/job/${encodeURIComponent(client.id)}?t=${reel.job.token}`;
@@ -618,6 +618,23 @@ let lastTick = 0;
 const tickSoon = () => { if (Date.now() - lastTick < 60e3) return; lastTick = Date.now(); agendaTick().catch((e) => console.error('agendaTick', e)); };
 
 // rotas chamadas pelo GitHub Actions: GET devolve o roteiro, POST recebe o MP4 (ou o erro com &fail=1)
+// ---------- sob medida automático (por cliente, kv sobmedida:<id>, desligado por padrão) ----------
+// Ligado: todo reel do cliente (manual, /roteiro ou agenda) ganha a camada escrita pelo Claude para aquele vídeo,
+// com revisão de quadros; se falhar, o Actions entrega o molde fixo. Comando admin: /sobmedida on|off.
+function autoFor(c) {
+  if (!kvGet(`sobmedida:${c.id}`)?.on || !process.env.ANTHROPIC_API_KEY) return null;
+  return { key: process.env.ANTHROPIC_API_KEY, workspace: process.env.ANTHROPIC_WORKSPACE_ID || null, model: process.env.AUTO_MODEL || 'claude-opus-5-5', effort: process.env.AUTO_EFFORT || 'high' };
+}
+function autoReport(bot, c, raw) {
+  if (!raw) return;
+  try {
+    const a = JSON.parse(raw);
+    if (a.fail) return notifyAdmins(bot, `⚠️ Sob medida (${c.name}) falhou e saiu o molde fixo: ${a.fail}`).catch(() => {});
+    if (a.u) record(c.id, a.model || 'claude-opus-5-5', { input_tokens: a.u[0], output_tokens: a.u[1], cache_creation_input_tokens: a.u[2], cache_read_input_tokens: a.u[3] });
+    notifyAdmins(bot, `🎬 Sob medida (${c.name}): Claude US$ ${Number(a.usd).toFixed(2)} em ${a.calls} chamadas${a.left?.length ? `\nO revisor ainda apontou: ${a.left.join(' | ')}` : '\nRevisão de quadros: ok'}`).catch(() => {});
+  } catch (e) { console.error('auto report', e.message); }
+}
+
 async function handleReelJob(req, res) {
   const u = new URL(req.url, 'http://x');
   const m = u.pathname.match(/^\/reel\/job\/([^/]+)$/);
@@ -640,6 +657,8 @@ async function handleReelJob(req, res) {
       brandId: c.brand,
       qa: process.env.REEL_QA !== 'off',
       tts: voiceFor(c),
+      // sob medida automático (/sobmedida on): o Claude escreve a camada deste vídeo no Actions; a chave vai só no job
+      auto: autoFor(c),
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
       images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',
         storyImage: process.env.FAL_STORY_IMAGE || 'fal-ai/nano-banana', storyEdit: process.env.FAL_STORY_EDIT || 'fal-ai/nano-banana/edit',
@@ -669,6 +688,7 @@ async function handleReelJob(req, res) {
   res.end('ok');
   const warn = u.searchParams.get('warn');
   if (warn) bot.api.sendMessage(reel.chatId, `⚠️ ${warn}`).catch(() => {});
+  autoReport(bot, c, u.searchParams.get('auto'));
   sendReelVideo(c, reel, body).catch((e) => console.error('sendReelVideo', e));
   const sheet = reelSheets.get(reel.id); reelSheets.delete(reel.id);
   if (sheet) critiqueReel({ clientId: c.id, sheet, kind: reel.kind || reel.style, script: { shots: reel.shots, scenes: reel.scenes } })
@@ -834,6 +854,12 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const [name, prov] = ctx.match.trim().split(/\s+/);
+    if (['on', 'off', 'status', ''].includes(name || '')) {
+      if (name === 'on' || name === 'off') kvSet(`sobmedida:${c.id}`, { on: name === 'on', at: Date.now() });
+      const on = !!kvGet(`sobmedida:${c.id}`)?.on;
+      return ctx.reply(`🎬 Sob medida automático para ${c.name}: ${on ? 'LIGADO' : 'desligado'}${on && !process.env.ANTHROPIC_API_KEY ? ' (mas falta ANTHROPIC_API_KEY no servidor)' : ''}.\n` +
+        `Ligado, todo reel desse cliente (/reel, /roteiro e agenda) ganha a camada escrita pelo Claude para aquele vídeo, com revisão de quadros. Se falhar, sai o molde fixo.\n/sobmedida on | /sobmedida off\n/sobmedida <nome> [eleven|fish|edge]: vídeo da pasta video/custom/<nome>`);
+    }
     if (!name || !/^[a-z0-9-]+$/.test(name)) return ctx.reply('Use: /sobmedida <nome> [eleven|fish|edge]\nEx.: /sobmedida creme-filme eleven\n(nome = pasta video/custom/<nome> no repositório)');
     startCustom(bot, ctx.chat.id, c, only, name, (prov || '').toLowerCase()).catch((e) => ctx.reply(`❌ ${e.message}`));
   });

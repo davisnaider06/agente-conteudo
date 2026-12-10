@@ -6,6 +6,7 @@
     "render": "node scripts/render.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@react-three/fiber": "9.4.0",
     "@remotion/bundler": "4.0.549",
     "@remotion/cli": "4.0.549",

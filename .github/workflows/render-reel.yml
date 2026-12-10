@@ -18,7 +18,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: video
@@ -51,9 +51,12 @@ jobs:
         continue-on-error: true
         run: |
           cp video/out/reel.mp4 /tmp/reel.mp4
+          # sob medida: guarda também o código escrito para o vídeo e a folha de quadros revisada
+          [ -f video/out/auto-sheet.jpg ] && cp video/src/custom/auto/Gen.jsx /tmp/Gen.jsx && cp video/out/auto-sheet.jpg /tmp/auto-sheet.jpg
           git config user.name github-actions && git config user.email actions@github.com
           git checkout --orphan last-render && git rm -rfq . && cp /tmp/reel.mp4 last.mp4
-          git add last.mp4 && git commit -qm "last ${{ github.run_number }}" && git push -f origin last-render
+          [ -f /tmp/Gen.jsx ] && cp /tmp/Gen.jsx Gen.jsx && cp /tmp/auto-sheet.jpg auto-sheet.jpg
+          git add -A && git commit -qm "last ${{ github.run_number }}" && git push -f origin last-render
       - name: Renderizar (teste)
         if: inputs.job_url == ''
         env:

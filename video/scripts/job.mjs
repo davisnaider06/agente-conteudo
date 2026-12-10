@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
+import { composeAuto } from './auto_compose.mjs';
 import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, estimateWords, fitWords, isNarr } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -263,20 +264,44 @@ try {
   // pausa de 1 s parada no CTA final (motion e mascote): tempo para ler a palavra e comentar
   if (!story && audio.length) audio[audio.length - 1] = { ...audio[audio.length - 1], duration: audio[audio.length - 1].duration + 1 };
   const inputProps = { script: job.script, brand: job.brand, audio, music };
-  console.log('bundling...');
-  const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
-  const browserExecutable = process.env.BROWSER_EXECUTABLE || null;
-  const composition = await selectComposition({ serveUrl, id: story ? 'Story' : mascot ? 'Mascote' : 'Reel', inputProps, browserExecutable });
-  console.log(`render ${composition.durationInFrames} frames (${(composition.durationInFrames / 30).toFixed(1)}s)`);
-  fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  let last = -1;
-  await renderMedia({
-    composition, serveUrl, codec: 'h264', audioCodec: 'aac', crf: 23, pixelFormat: 'yuv420p',
-    outputLocation: OUT, inputProps, browserExecutable, chromiumOptions: { gl: 'swangle' },
-    // 3D (WebGL por software): várias abas renderizando juntas geravam quadro "quebrado" (imagem repetida em faixas)
-    ...(job.script.render3d ? { concurrency: 1 } : {}),
-    onProgress: ({ progress }) => { const p = Math.floor(progress * 10); if (p !== last) { last = p; console.log(`${p * 10}%`); } },
-  });
+  const molde = story ? 'Story' : mascot ? 'Mascote' : 'Reel';
+  // sob medida automático (job.auto, ligado por /sobmedida on): o Claude escreve a camada deste vídeo e confere os quadros.
+  // Qualquer falha cai no molde fixo aprovado, para a agenda não perder o dia.
+  let compId = molde, autoInfo = null;
+  const autoWarns = [];
+  if (job.auto?.key && !job.script.render3d) {
+    try {
+      autoInfo = await composeAuto({ inputProps, pub: PUB, auto: job.auto, kind: job.script.kind || 'motion' });
+      compId = 'Auto';
+    } catch (e) {
+      console.error('sob medida falhou, vai o molde fixo:', e.message);
+      autoWarns.push(`sob medida falhou (${String(e.message).slice(0, 120)}), saiu o molde fixo`);
+    }
+  }
+  async function renderWith(id) {
+    console.log('bundling...');
+    const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
+    const browserExecutable = process.env.BROWSER_EXECUTABLE || null;
+    const composition = await selectComposition({ serveUrl, id, inputProps, browserExecutable });
+    console.log(`render ${id} ${composition.durationInFrames} frames (${(composition.durationInFrames / 30).toFixed(1)}s)`);
+    fs.mkdirSync(path.dirname(OUT), { recursive: true });
+    let last = -1;
+    await renderMedia({
+      composition, serveUrl, codec: 'h264', audioCodec: 'aac', crf: id === 'Auto' && !story && !mascot ? 20 : 23, pixelFormat: 'yuv420p',
+      outputLocation: OUT, inputProps, browserExecutable, chromiumOptions: { gl: 'swangle' },
+      // 3D (WebGL por software): várias abas renderizando juntas geravam quadro "quebrado" (imagem repetida em faixas)
+      ...(job.script.render3d ? { concurrency: 1 } : {}),
+      onProgress: ({ progress }) => { const p = Math.floor(progress * 10); if (p !== last) { last = p; console.log(`${p * 10}%`); } },
+    });
+    return composition;
+  }
+  let composition;
+  try { composition = await renderWith(compId); } catch (e) {
+    if (compId !== 'Auto') throw e;
+    console.error('render sob medida falhou, vai o molde fixo:', e.message);
+    autoWarns.push('render sob medida falhou, saiu o molde fixo'); autoInfo = null;
+    composition = await renderWith(molde);
+  }
   const size = fs.statSync(OUT).size;
   console.log(`ok ${OUT} ${(size / 1e6).toFixed(1)} MB`);
   const wf = path.join(PUB, 'warnings.json');
@@ -290,7 +315,9 @@ try {
       await send(`${jobUrl}&sheet=1`, fs.readFileSync(sheetFile), 'image/jpeg');
     } catch (e) { console.error('folha qa falhou', e.message); }
   }
-  if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
+  // relatório do sob medida (custo do Claude, o que o revisor ainda apontou) vai junto para o admin
+  const autoQ = !autoInfo && autoWarns.length ? `&auto=${encodeURIComponent(JSON.stringify({ fail: autoWarns.join(' | ').slice(0, 300) }))}` : autoInfo ? `&auto=${encodeURIComponent(JSON.stringify({ usd: autoInfo.cost.usd, calls: autoInfo.cost.calls, model: job.auto.model, u: [autoInfo.cost.input, autoInfo.cost.output, autoInfo.cost.cacheWrite, autoInfo.cost.cacheRead], left: autoInfo.remaining.map((p) => `cena ${p.scene}: ${p.problem}`).slice(0, 4).map((x) => x.slice(0, 110)) }))}` : '';
+  if (jobUrl) await send((warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl) + autoQ, fs.readFileSync(OUT), 'video/mp4');
 } catch (e) {
   console.error(e);
   if (jobUrl) await send(`${jobUrl}&fail=1`, String(e.message || e).slice(0, 500), 'text/plain').catch(() => {});
