@@ -9,12 +9,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
-import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
+import { publishCarousel, publishReel, accountStats, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
-import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V } from './themes.mjs';
+import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V, fillChallenge } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -450,7 +450,12 @@ async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only, style } =
   // 0º: banco de temas aprovados pelo admin (/temas). Com banco criado, só usa tema de fora se não houver aprovado.
   if (bankOf(c.id)) {
     idea = takeApproved(c.id);
-    if (idea) console.log(`agenda ${c.id}: tema do banco: ${idea.theme}`);
+    if (idea) {
+      const ig = igOf(c);
+      const stats = ig.igUserId && ig.token ? await accountStats(ig).catch(() => null) : null;
+      idea = fillChallenge(c.id, idea, stats);
+      console.log(`agenda ${c.id}: tema do banco: ${idea.hook}`);
+    }
     else await notifyAdmins(null, `⚠️ ${c.name}: nenhum tema aprovado no banco, usei um tema automático neste post. Aprove o lote de temas (ou mande /temas).`);
     const bk = bankOf(c.id);
     if (approvedLeft(bk) <= THEMES_LOW && !pendingCount(bk)) refillThemes(c);
@@ -537,8 +542,8 @@ const themesBusy = new Set();
 const themesLastTry = new Map();
 function themesMsg(c, bank) {
   const rev = bank.review || [];
-  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. "${x.hook}"\n      ${x.theme}${x.overlay ? `\n      📺 ${x.overlay}` : ''}${x.source ? `\n      🔎 ${x.source}` : ''}`; });
-  const warn = bank.noResults ? `\n⚠️ ${c.name} não tem resultados próprios cadastrados, então os números vêm de casos públicos (confira a fonte 🔎). Para ganchos em 1ª pessoa com números da marca: /resultados <resultado real>.` : '';
+  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. ${x.kind ? `[${x.kind}] ` : ''}"${x.hook}"\n      ${x.theme}${x.overlay ? `\n      📺 ${x.overlay}` : ''}${x.source ? `\n      🔎 ${x.source}` : ''}`; });
+  const warn = bank.noResults ? `\n⚠️ ${c.name} não tem resultados próprios: o desafio usa os números reais da conta na hora de postar, e os casos são de terceiros (confira a fonte 🔎). Quando a marca tiver um resultado real: /resultados <resultado>.` : '';
   return `🗂️ Temas de ${c.name} para a agenda (${rev.length})${warn}\nToque no número para cortar (❌) ou trazer de volta (✅). Depois toque em Aprovar: a agenda só usa os aprovados, nesta ordem.\n\n${lines.join('\n\n')}`;
 }
 function themesKb(c, bank) {
@@ -550,7 +555,9 @@ function themesKb(c, bank) {
 }
 async function sendThemeBatch(c, chatIds = ADMINS) {
   const brandJson = fs.readFileSync(path.join(brandDir(c.brand), 'brand.json'), 'utf8');
-  const { bank, costUsd } = await generateThemeBatch({ clientId: c.id, brandJson, onBudgetAlert: () => notifyAdmins(null, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`) });
+  const ig = igOf(c);
+  const stats = ig.igUserId && ig.token ? await accountStats(ig).catch((e) => { console.error('stats', c.id, e.message); return null; }) : null;
+  const { bank, costUsd } = await generateThemeBatch({ clientId: c.id, brandJson, stats, onBudgetAlert: () => notifyAdmins(null, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`) });
   const text = themesMsg(c, bank).slice(0, 4000);
   for (const a of chatIds) await mainBot.api.sendMessage(a, text, { reply_markup: themesKb(c, bank) }).catch((e) => console.error('temas', e.message));
   console.log(`temas ${c.id}: lote de ${bank.review.length} enviado (US$ ${costUsd.toFixed(3)})`);

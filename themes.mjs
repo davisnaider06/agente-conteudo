@@ -15,9 +15,9 @@ export const saveBank = (clientId, bank) => kvSet(`themes:${clientId}`, bank);
 export const approvedLeft = (bank) => (bank?.items || []).filter((x) => x.status === 'ok').length;
 export const pendingCount = (bank) => (bank?.items || []).filter((x) => x.status === 'pending').length;
 
-export const THEMES_V = 2; // versão do gerador: lote antigo pendente é refeito
+export const THEMES_V = 3; // versão do gerador: lote antigo pendente é refeito
 const Batch = z.object({ items: z.array(z.object({
-  hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(),
+  kind: z.enum(['desafio', 'caso', 'processo', 'resultado']), hook: z.string(), theme: z.string(), overlay: z.string(), steps: z.array(z.string()), source: z.string(), why: z.string(),
 })) });
 
 /** Resultados reais do cliente: brand.json "results" + o que o admin cadastrou (/resultados). */
@@ -49,7 +49,7 @@ async function publicCases(api, brandJson) {
 }
 
 /** Gera um lote novo de temas (gancho de RESULTADO com número + passo a passo) e acrescenta ao banco como "pending". */
-export async function generateThemeBatch({ clientId, brandJson, onBudgetAlert }) {
+export async function generateThemeBatch({ clientId, brandJson, stats = null, onBudgetAlert }) {
   const bank = bankOf(clientId) || { items: [] };
   if (bank.v !== THEMES_V) for (const x of bank.items) if (x.status === 'ok') x.status = 'cut'; // temas do gerador antigo saem da fila
   const used = bank.items.filter((x) => x.status !== 'pending').slice(-30).map((x) => `- ${x.hook || x.theme}`).join('\n');
@@ -63,13 +63,19 @@ export async function generateThemeBatch({ clientId, brandJson, onBudgetAlert })
     messages: [{ role: 'user', content:
       `MARCA:\n${brandJson}\n\n` +
       (results.length ? `RESULTADOS REAIS DA MARCA (a ÚNICA fonte de números em 1ª pessoa):\n${results.map((r) => `- ${r}`).join('\n')}\n\n`
-        : `A marca NÃO tem resultados próprios cadastrados. Use só estes CASOS PÚBLICOS (com fonte), contados como de terceiros ("Essa produtora...", "Um criador...") ou como lição para o público:\n${cases}\n\n`) +
+        : `A marca NÃO tem resultados próprios. NUNCA atribua a ela um resultado que ela não teve. CASOS PÚBLICOS pesquisados (com fonte), para contar como de terceiros ("Esse vídeo feito com IA bateu X em Y dias, e foi feito assim"):\n${cases}\n\n`) +
+      `CONTA DO INSTAGRAM DA MARCA HOJE: ${stats ? `${stats.followers} seguidores, ${stats.posts} posts, ${stats.views} views somadas nos últimos vídeos (melhor vídeo: ${stats.best})` : 'conta nova ou sem dados'}.\n\n` +
       (virals ? `GANCHOS VIRAIS DO NICHO (copie a força e o tipo):\n${virals}\n\n` : '') +
       (used ? `JÁ USADOS OU CORTADOS (não repita):\n${used}\n\n` : '') +
-      `Crie ${BATCH} temas de reel. TODO tema é um GANCHO DE RESULTADO: uma isca forte com NÚMERO concreto e PRAZO, que dá vontade de saber como foi feito, ` +
+      `Crie ${BATCH} temas de reel, misturando 4 tipos (kind):\n` +
+      `- desafio (3 a 4 temas): série VERDADEIRA em 1ª pessoa, ex.: "Dia {dia} tentando bater 1 milhão de views só com vídeos feitos por IA". Use as lacunas {dia}, {views}, {seguidores} e {meta}: o agente troca pelos números REAIS da conta na hora de postar. Overlay: contador saindo do número real até a meta. Cada tema do desafio mostra um passo diferente do método.\n` +
+      `- caso (3 a 4): caso público real com número, contado como de terceiros, com a URL em source.\n` +
+      `- processo (1 a 2): fato real do jeito de trabalhar da marca com número que esteja no cadastro dela (prazo, etapas, formatos).\n` +
+      `- resultado: só se houver RESULTADOS REAIS DA MARCA acima.\n` +
+      `TODO tema é um GANCHO DE RESULTADO: uma isca forte com NÚMERO concreto e PRAZO, que dá vontade de saber como foi feito, ` +
       `e o resto do vídeo mostra o passo a passo de como chegou lá. Exemplos do nível exigido:\n${EXAMPLES}\n\n` +
       `PROIBIDO: tema explicativo ou genérico ("o que é IA", "dicas de vídeo", "a importância de..."), gancho sem número, número inventado. ` +
-      `Todo número tem que estar nos resultados ou casos acima. pt-BR, fala natural.\n` +
+      `Todo número tem que estar nos resultados, nos casos ou no cadastro acima, ou ser uma lacuna do desafio. pt-BR, fala natural.\n` +
       `Campos: hook = a 1ª frase falada (curta, com o número e o prazo, tom de conquista); theme = 1 linha do que o vídeo conta; ` +
       `overlay = o elemento na tela que prova o número (ex.: "contador 0 → 1.000.000 views", "gráfico de seguidores subindo", "notificações chegando"); ` +
       `steps = 3 a 5 passos curtos do como; source = "resultado da marca" ou a URL do caso público; why = 1 linha.` }],
@@ -93,6 +99,17 @@ export function takeApproved(clientId) {
   it.status = 'used'; it.usedAt = Date.now();
   saveBank(clientId, bank);
   const theme = it.steps?.length ? `${it.theme}. Mostrar na tela: ${it.overlay}. Passo a passo: ${it.steps.join('; ')}. Fonte do número: ${it.source}` : it.theme;
-  return { theme, hook: it.hook, format: 'gancho de resultado + passo a passo', why: it.why, from: 'banco de temas' };
+  return { theme, hook: it.hook, kind: it.kind, format: 'gancho de resultado + passo a passo', why: it.why, from: 'banco de temas' };
 }
 
+
+/** Troca as lacunas do desafio ({dia}, {views}, {seguidores}, {meta}) pelos números reais. O dia 1 é o 1º post do desafio. */
+export function fillChallenge(clientId, idea, stats) {
+  if (!/\{(dia|views|seguidores|meta)\}/.test(`${idea.hook} ${idea.theme}`)) return idea;
+  const bank = bankOf(clientId);
+  if (bank && !bank.challengeStart) { bank.challengeStart = Date.now(); saveBank(clientId, bank); }
+  const dia = Math.floor((Date.now() - (bank?.challengeStart ?? Date.now())) / 86400e3) + 1;
+  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const sub = (t) => t.replace(/\{dia\}/g, dia).replace(/\{views\}/g, fmt(stats?.views)).replace(/\{seguidores\}/g, fmt(stats?.followers)).replace(/\{meta\}/g, '1.000.000');
+  return { ...idea, hook: sub(idea.hook), theme: `${sub(idea.theme)}. Números reais de hoje: dia ${dia} do desafio, ${fmt(stats?.views)} views, ${fmt(stats?.followers)} seguidores (use só estes)` };
+}

@@ -84,3 +84,20 @@ export async function competitorTopPosts({ igUserId, token }, username, top = 6)
   return `@${bd.username} (${bd.followers_count ?? '?'} seguidores):\n` + media.slice(0, top).map((m) =>
     `- ${m.media_type} ${m.timestamp?.slice(0, 10)} | ${m.like_count ?? 0} curtidas, ${m.comments_count ?? 0} coment. | "${(m.caption || '').slice(0, 140).replace(/\n/g, ' ')}"`).join('\n');
 }
+
+/** Números reais da conta (para ganchos): seguidores, posts e views somadas dos últimos vídeos. Melhor esforço. */
+export async function accountStats({ igUserId, token }) {
+  const me = await call('GET', igUserId, { fields: 'followers_count,media_count', access_token: token });
+  let views = 0, best = 0;
+  try {
+    const { data } = await call('GET', `${igUserId}/media`, { fields: 'media_type', limit: '25', access_token: token });
+    for (const m of data.filter((x) => x.media_type === 'VIDEO')) {
+      try {
+        const ins = await call('GET', `${m.id}/insights`, { metric: 'views', access_token: token });
+        const v = Number(ins.data?.[0]?.values?.[0]?.value ?? ins.data?.[0]?.total_value?.value ?? 0);
+        views += v; best = Math.max(best, v);
+      } catch { /* sem insights para essa mídia */ }
+    }
+  } catch { /* conta sem mídia */ }
+  return { followers: me.followers_count ?? 0, posts: me.media_count ?? 0, views, best };
+}
