@@ -661,16 +661,59 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     produceReel(bot, ctx.chat.id, c, m ? { theme: m[2], short: true } : { theme: ctx.match.trim() }, only);
   });
 
-  // /roteiro mascote|creme + linhas "1. "fala" → visual": roteiro pronto (admin). A IA só monta o visual; a fala fica exatamente a escrita.
+  // /roteiro mascote|creme: roteiro pronto (admin). A IA só monta o visual; a fala fica exatamente a escrita.
+  // Aceita: tudo na mesma mensagem, várias mensagens até "pronto", ou um arquivo .txt. Uma linha = uma cena;
+  // número na frente e o visual depois de → ou | são opcionais ("fala | o que aparece").
+  const ROT_STYLES = /^\s*\/?(?:roteiro\s+)?(mascote|creme|tech|motion)\b/i;
+  const parseRoteiro = (txt) => txt.split('\n').map((l) => l.trim())
+    .filter((l) => l && !ROT_STYLES.test(l) && !/^(pronto|fim|ok)$/i.test(l))
+    .map((l) => l.replace(/^(?:\d+\s*[.)\-:]|[-•*])\s*/, ''))
+    .map((l) => { const [fala, ...vis] = l.split(/\s*(?:→|->|=>|\|)\s*/); return { text: fala, visual: vis.join(' ').trim() }; })
+    .map((x) => ({ text: x.text.replace(/^["“]|["”]$/g, '').replace(/["“”]/g, (q) => (q === '"' ? "'" : q)).trim(), visual: x.visual }))
+    .filter((x) => x.text.length > 1);
+  state.rotBuf ??= {};
+  const rotBuf = { get: (k) => state.rotBuf[k], set: (k, v) => { state.rotBuf[k] = v; save(); }, delete: (k) => { delete state.rotBuf[k]; save(); } };
+  const runRoteiro = (ctx, c, st, txt) => {
+    const fixed = parseRoteiro(txt);
+    if (fixed.length < 2) return ctx.reply('Não achei as cenas. Mande uma fala por linha (o visual depois de | é opcional) e termine com: pronto');
+    ctx.reply(`📝 ${fixed.length} cenas recebidas. A fala sai exatamente assim, eu só monto o visual.`);
+    return produceReel(bot, ctx.chat.id, c, { theme: fixed[0].text, style: st === 'motion' ? 'creme' : st, fixed }, only);
+  };
+  const ROT_HELP = 'Use:\n/roteiro mascote (ou /roteiro creme)\nDepois cole as falas, uma cena por linha, em uma ou várias mensagens. Pode pôr o visual depois de |, ex.:\nVocê sabia que dá pra vender moto pelo Instagram? | mascote segurando celular\nQuando terminar, mande: pronto\n\nTambém aceito um arquivo .txt com legenda /roteiro mascote.';
   bot.command('roteiro', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const txt = ctx.match || '';
-    const st = (txt.match(/^\s*(mascote|creme|tech|motion)\b/i)?.[1] || '').toLowerCase();
-    const fixed = txt.split('\n').map((l) => l.match(/^\s*\d+[.)]\s*(.+?)\s*(?:→|->|=>)\s*(.+)$/) || l.match(/^\s*\d+[.)]\s*(.+)$/))
-      .filter(Boolean).map((m) => ({ text: m[1].trim().replace(/^["“]|["”]$/g, '').replace(/["“”]/g, (q) => (q === '"' ? "'" : q)).trim(), visual: (m[2] || '').trim() }));
-    if (!st || fixed.length < 2) return ctx.reply('Use:\n/roteiro mascote (ou creme)\n1. "fala da cena 1" → o que aparece\n2. "fala da cena 2" → o que aparece\n...');
-    produceReel(bot, ctx.chat.id, c, { theme: fixed[0].text, style: st === 'motion' ? 'creme' : st, fixed }, only);
+    const st = (txt.match(ROT_STYLES)?.[1] || '').toLowerCase();
+    if (!st) return ctx.reply(ROT_HELP);
+    if (parseRoteiro(txt).length >= 2) return runRoteiro(ctx, c, st, txt); // tudo numa mensagem só
+    rotBuf.set(ctx.chat.id, { st, text: '', until: Date.now() + 30 * 60e3, clientId: c.id });
+    ctx.reply(`📥 Roteiro ${st} para ${c.name}. Cole as falas (uma cena por linha, pode ser em várias mensagens). Quando terminar, mande: pronto`);
+  });
+  bot.on('message:text', (ctx, next) => {
+    const buf = rotBuf.get(ctx.chat.id);
+    if (!buf || buf.until < Date.now() || ctx.message.text.startsWith('/')) return next();
+    if (!/^\s*(pronto|fim|ok)\s*$/i.test(ctx.message.text)) {
+      buf.text += `\n${ctx.message.text}`; save();
+      return ctx.react('👀').catch(() => {});
+    }
+    rotBuf.delete(ctx.chat.id);
+    return runRoteiro(ctx, clientById(buf.clientId) || clientFor(ctx.chat.id, only), buf.st, buf.text);
+  });
+  bot.on('message:document', async (ctx, next) => {
+    const d = ctx.message.document;
+    const isTxt = /^text\//.test(d?.mime_type || '') || /\.(txt|md)$/i.test(d?.file_name || '');
+    const buf = rotBuf.get(ctx.chat.id);
+    const st = ((ctx.message.caption || '').match(ROT_STYLES)?.[1] || (buf && buf.until > Date.now() ? buf.st : '')).toLowerCase();
+    const c = clientFor(ctx.chat.id, only);
+    if (!isTxt || !st || !c || !isAdmin(ctx.chat.id)) return next();
+    try {
+      const f = await bot.api.getFile(d.file_id);
+      const res = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
+      if (!res.ok) throw new Error(`download ${res.status}`);
+      rotBuf.delete(ctx.chat.id);
+      return runRoteiro(ctx, buf ? clientById(buf.clientId) || c : c, st, await res.text());
+    } catch (e) { return ctx.reply(`❌ Não consegui ler o arquivo: ${e.message}`); }
   });
 
   // /voz -> mostra a voz atual; /voz edge|fish|eleven [id] -> troca; mande um áudio com legenda /clonar para clonar no Fish
