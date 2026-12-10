@@ -163,7 +163,7 @@ async function produceReel(bot, chatId, client, opts, only) {
   try {
     const kind = opts.previous?.kind ?? (kvGet(`style:${client.id}`) === 'historia' ? 'historia' : 'motion');
     const reel = await (kind === 'historia' ? generateStoryScript : generateReelScript)({
-      brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback,
+      brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback, short: opts.short ?? opts.previous?.short,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
     if (!opts.previous && !isAdmin(chatId) && !opts.slot) countPost(client.id);
@@ -522,7 +522,9 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   bot.command('reel', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
-    produceReel(bot, ctx.chat.id, c, { theme: ctx.match.trim() }, only);
+    // "/reel curto <tema>": versão de teste de 15 a 20s (história animada)
+    const m = ctx.match.trim().match(/^(curto|teste)\b\s*(.*)$/i);
+    produceReel(bot, ctx.chat.id, c, m ? { theme: m[2], short: true } : { theme: ctx.match.trim() }, only);
   });
 
   // /voz -> mostra a voz atual; /voz edge|fish|eleven [id] -> troca; mande um áudio com legenda /clonar para clonar no Fish

@@ -111,28 +111,33 @@ const Story = z.object({
 });
 
 const STORY_GUIDE = `Você escreve roteiros de REELS de HISTÓRIA ANIMADA (estilo curta de animação 3D tipo Pixar), vídeo vertical de 35 a 60 segundos, em pt-BR.
+É UM VÍDEO DE ANIMAÇÃO DE VERDADE (todos os cortes animados por IA a partir de uma imagem), não slides.
 Formato que viraliza: mini-história com personagens, conflito emocional e virada no fim (ex.: jovem desacreditado pela família que dá a volta por cima; gentileza com um estranho que volta multiplicada; "anos depois..."). A mensagem final conecta com o posicionamento da marca, sem parecer anúncio.
 
 PERSONAGENS: 1 a 3. name curto. look EM INGLÊS, bem específico e fixo (idade, cabelo, rosto, roupa, um detalhe marcante), pois será repetido em todas as cenas para manter o personagem igual. voice: o tipo de voz.
 
-CENAS (shots): 16 a 24 cortes rápidos, cada um com 1 fala de 3 a 12 palavras (total 90 a 150 palavras).
+CENAS (shots): CADA CENA VIRA UM CLIPE DE VÍDEO ANIMADO de 3 a 5 segundos (personagens se mexendo, falando, câmera em movimento). Pense como diretor de animação, não como slide.
+- QUANTIDADE: {{SHOTS}}
 - speaker: o name do personagem que fala, ou "narrador" para narração em off.
-- line: a fala, natural, coloquial, curta. Pode ter gíria leve. Sem emoji.
+- line: a fala, natural, coloquial, de 5 a 13 palavras (cabe em 2 a 4,5 segundos). Pode ter gíria leve. Sem emoji.
 - characters: names dos personagens que aparecem na imagem.
-- image_prompt EM INGLÊS (25 a 50 palavras): enquadramento (close-up, medium shot, over the shoulder, wide shot), ação, expressão facial exagerada, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente), só o que fazem e sentem. Varie os enquadramentos; muitos close-ups de reação. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
-- animate: true em EXATAMENTE 4 cenas (os momentos-chave: gancho, conflito, virada, final); false nas outras.
-- motion EM INGLÊS (até 20 palavras): o movimento da cena animada (ex.: "he slowly turns his head and smiles, camera pushes in"). Nas cenas não animadas, motion = "".
-1ª cena: gancho forte que prende em 2 segundos. Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
+- image_prompt EM INGLÊS (25 a 50 palavras): o PRIMEIRO QUADRO do clipe: enquadramento (close-up, medium shot, over the shoulder, wide shot), pose no meio da ação, expressão facial exagerada, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente). Varie os enquadramentos; use close-ups de reação. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
+- animate: true em TODAS as cenas.
+- motion EM INGLÊS (15 a 30 palavras), OBRIGATÓRIO em toda cena: a ação contínua durante o clipe. Se alguém fala, diga "<who> talks expressively, mouth moving, gesturing ...". Inclua movimento de câmera (slow push in, handheld follow, orbit, dolly back) e ação física (stands up, slams the table, runs to the door, hugs). Nada parado.
+1ª cena: gancho forte que prende em 2 segundos (ação ou fala impactante). Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
 
 LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
 
-export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
+export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, short = false }) {
+  const guide = STORY_GUIDE.replace('{{SHOTS}}', short
+    ? 'VERSÃO CURTA DE TESTE: exatamente 5 cenas (vídeo de 15 a 20 segundos), mini-história completa com gancho, conflito e virada.'
+    : '10 a 14 cenas (vídeo de 40 a 60 segundos).');
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Story) },
     messages: [{ role: 'user', content:
-      `${STORY_GUIDE}\n\nMARCA:\n${brandJson}\n\n` +
+      `${guide}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, characters: previous.characters, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
         : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UMA história forte que conecte com o público da marca.') }],
@@ -140,18 +145,19 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
   check(msg, 'roteiro da história');
   if (!msg.parsed_output) throw new Error('roteiro da história: saída não validou no schema');
   const r = msg.parsed_output;
-  // garante no máximo 4 cenas animadas (custo)
-  let n = 0; for (const sh of r.shots) { if (sh.animate && ++n > 4) sh.animate = false; }
+  // custo: no máximo 6 clipes no teste curto e 14 no completo
+  const cap = short ? 6 : 14;
+  r.shots = r.shots.slice(0, cap); r.shots.forEach((sh) => { sh.animate = true; });
   const id = `${brand}-hist-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, kind: 'historia', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, kind: 'historia', short, scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 function storyText(r) {
   const nw = r.shots.reduce((k, s) => k + s.line.split(/\s+/).length, 0);
   const cast = r.characters.map((c) => `${c.name} (${c.voice.replace('_', ' ')})`).join(', ');
   const lines = r.shots.map((s, i) => `${i + 1}. ${s.animate ? '🎞 ' : ''}${s.speaker === 'narrador' ? 'Narrador' : s.speaker}: ${s.line}`);
-  return `🎬 História animada: ${r.title}\n(~${Math.round(nw / 2.7)}s, ${r.shots.length} cortes, 🎞 = cena animada)\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+  return `🎬 História animada: ${r.title}\n(~${Math.round(nw / 2.7)}s, ${r.shots.length} cortes animados, custo ~US$ ${(r.shots.length * 0.25 + 0.1).toFixed(2)})\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
 }
 
 const VIS = { hook: 'abertura', stat: 'número', chat: 'chat', list: 'checklist', steps: 'passo a passo', compare: 'antes x depois', cta: 'chamada final' };

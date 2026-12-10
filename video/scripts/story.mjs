@@ -60,7 +60,7 @@ export function storyTtsScenes(script) {
   const byName = Object.fromEntries(script.characters.map((c) => [c.name.toLowerCase(), c]));
   return script.shots.map((sh) => {
     const ch = byName[(sh.speaker || '').toLowerCase()];
-    return { narration: sh.line, tts: ch ? VOICES[ch.voice] || VOICES.homem_adulto : null, tail: 0.12, min: 1.4 };
+    return { narration: sh.line, tts: ch ? VOICES[ch.voice] || VOICES.homem_adulto : null, tail: 0.25, min: 2.4 };
   });
 }
 
@@ -118,12 +118,12 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
     warns.push(`corte ${i + 1} sem imagem própria`);
   });
 
-  // 3) clipes animados nos momentos-chave (máx. 4)
-  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' ? i : -1)).filter((i) => i >= 0).slice(0, 4);
-  await pool(anim, 4, async (i) => {
+  // 3) clipes animados (todas as cenas; limite de custo em cfg.maxClips)
+  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' ? i : -1)).filter((i) => i >= 0).slice(0, cfg.maxClips || 14);
+  await pool(anim, 7, async (i) => {
     const sh = script.shots[i];
     try {
-      const r = await falRun(vidModel, key, { prompt: `${sh.motion || 'subtle natural motion, camera slowly pushes in'}. Pixar-style 3D animation, smooth motion`, image_url: urls[i], duration: '5' }, 420000);
+      const r = await falRun(vidModel, key, { prompt: `${sh.motion || 'characters move naturally, camera slowly pushes in'}. Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`, image_url: urls[i], duration: '5' }, 420000);
       const url = r.video?.url;
       if (!url) throw new Error('sem vídeo');
       await download(url, path.join(dir, `s${i}.mp4`));
