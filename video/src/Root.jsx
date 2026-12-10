@@ -2,6 +2,7 @@ import { Composition } from 'remotion';
 import { Reel } from './Reel.jsx';
 import { Story } from './Story.jsx';
 import { Mascote } from './Mascote.jsx';
+import { CremeFilme } from './custom/CremeFilme.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -15,6 +16,8 @@ const storySample = { script: { title: 'Exemplo', characters: [], shots: [{ line
 
 export const Root = () => (
   <>
+  {/* composições sob medida (um vídeo, código escrito para ele): 1080x1920, duração = props.total */}
+  <Composition id="CremeFilme" component={CremeFilme} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="Mascote" component={Mascote} fps={FPS} width={720} height={1280} durationInFrames={90} defaultProps={storySample} calculateMetadata={meta} />
   <Composition id="Story" component={Story} fps={FPS} width={720} height={1280} durationInFrames={90} defaultProps={storySample} calculateMetadata={meta} />
   <Composition
