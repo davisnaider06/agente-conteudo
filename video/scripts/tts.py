@@ -45,10 +45,29 @@ async def edge(text, cfg, out):
     return words
 
 def fish(text, cfg, out):
-    body = {"text": text, "format": "mp3"} if cfg.get("minimal") else {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.05)}}
+    # s3-pro (mesmo preço do s2.1-pro): normaliza horários, números e siglas sozinho e escolhe a amostragem;
+    # language pt-BR evita leitura com sotaque/regras de outro idioma quando a frase tem palavra em inglês (WhatsApp, Instagram)
+    model = cfg.get("model") or "s3-pro"
+    if cfg.get("minimal"):
+        body = {"text": text, "format": "mp3"}
+    else:
+        body = {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "normalize": True,
+                "chunk_length": 300, "prosody": {"speed": float(cfg.get("speed") or 1.05)}}
+        if model.startswith("s3"):
+            body["language"] = "pt-BR"
+        else:
+            body.update({"temperature": 0.6, "top_p": 0.6})  # mais estável (menos palavra "inventada"); no s3 é automático
     if cfg.get("voice"):
         body["reference_id"] = cfg["voice"]
-    audio = post("https://api.fish.audio/v1/tts", {"Authorization": f"Bearer {cfg['key']}", "model": cfg.get("model") or "s2.1-pro"}, body)
+    try:
+        audio = post("https://api.fish.audio/v1/tts", {"Authorization": f"Bearer {cfg['key']}", "model": model}, body)
+    except RuntimeError as e:
+        # s3 recusou (voz/idioma/parâmetro): volta pro s2.1-pro que já funcionava, e fica nele nas próximas chamadas
+        if model.startswith("s3") and re.search(r"HTTP 4(00|04|22)", str(e)):
+            print(f"tts fish {model} recusou ({str(e)[:160]}), usando s2.1-pro", file=sys.stderr)
+            cfg["model"] = "s2.1-pro-free" if model.endswith("free") else "s2.1-pro"
+            return fish(text, cfg, out)
+        raise
     open(out, "wb").write(audio)
     return estimate_words(text, mp3_duration(out))
 
@@ -94,16 +113,16 @@ async def speak(text, cfg, out, fallback=True):
         return await speak_once(text, cfg, out)
     except RuntimeError as e:
         err = str(e)
-    if cfg.get("provider") == "fish" and "402" in err and cfg.get("model") != "s2.1-pro-free":
+    if cfg.get("provider") == "fish" and "402" in err and not (cfg.get("model") or "").endswith("-free"):
         try:
-            cfg["model"] = "s2.1-pro-free"  # vale para as próximas cenas também (não tenta o pago de novo)
-            print("tts fish: sem crédito, tentando o modelo grátis s2.1-pro-free", file=sys.stderr)
+            cfg["model"] = "s3-pro-free" if (cfg.get("model") or "s3").startswith("s3") else "s2.1-pro-free"  # vale para as próximas cenas também (não tenta o pago de novo)
+            print("tts fish: sem crédito, tentando o modelo grátis", cfg["model"], file=sys.stderr)
             try:
                 w = await speak_once(text, cfg, out)
             except RuntimeError:
                 cfg["minimal"] = True  # modelo grátis pode recusar opções extras: só texto + voz
                 w = await speak_once(text, cfg, out)
-            msg = "Fish Audio sem crédito na API (402): usei o modelo grátis s2.1-pro-free"
+            msg = f"Fish Audio sem crédito na API (402): usei o modelo grátis {cfg['model']}"
             if msg not in WARN: WARN.append(msg)
             return w
         except RuntimeError as e2:
@@ -121,37 +140,105 @@ def silences(path):
     en = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", err)]
     return list(zip(st, en))
 
-def with_stop(t):
-    t = t.strip()
-    return t if re.search(r"[.!?…]$", t) else (t[:-1] if t.endswith((",", ":", ";")) else t) + "."
+def norm(w):
+    return re.sub(r"[^0-9a-zà-ú]", "", w.lower())
+
+def spoken(t):
+    # só para a VOZ (a legenda continua com o texto original): aspas fazem o Fish mudar de tom/pausar,
+    # palavra em CAIXA ALTA às vezes sai soletrada. Não muda a quantidade de palavras.
+    t = re.sub(r"(?<=[0-9A-Za-zÀ-ú]) [‘'](?=[0-9A-Za-zÀ-ú])", ", ", t)  # pensa 'queria... -> pensa, queria (fala interna)
+    t = re.sub(r"[\"“”‘’]|(?<![0-9A-Za-zÀ-ú])'|'(?![0-9A-Za-zÀ-ú])", "", t)
+    return re.sub(r"\b[A-ZÀ-Ú]{3,}\b", lambda m: m.group(0).lower(), t)
+
+def joined_text(scenes):
+    # a frase pode continuar na cena seguinte ("separa em quatro partes:" -> "a história, o personagem...").
+    # Antes toda cena ganhava ponto final e a voz "fechava" a frase no meio. Agora a pontuação fica a escrita;
+    # só ganha ponto a cena sem pontuação nenhuma cuja próxima começa com maiúscula.
+    texts = [s["narration"].strip() for s in scenes]
+    out = []
+    for i, t in enumerate(texts):
+        nxt = texts[i + 1] if i + 1 < len(texts) else ""
+        if not re.search(r"[.!?…,:;]$", t) and (not nxt or nxt[:1].isupper()):
+            t += "."
+        out.append(t)
+    return out
+
+def whisper_words(path):
+    # tempo REAL de cada palavra no áudio (o Fish não devolve tempos; a estimativa errava o corte e picotava a fala)
+    try:
+        import subprocess, numpy as np
+        from faster_whisper import WhisperModel
+    except Exception as e:
+        print("tts: sem faster-whisper, corte estimado:", e, file=sys.stderr)
+        return None
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+    audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768.0
+    segs, _ = WhisperModel("small", compute_type="int8").transcribe(audio, language="pt", word_timestamps=True)
+    return [{"text": w.word.strip(), "start": w.start, "end": w.end} for sg in segs for w in (sg.words or []) if w.word.strip()]
+
+def map_words(script_words, heard, total):
+    # liga cada palavra do roteiro à palavra ouvida (difflib); as que não casam são interpoladas entre vizinhas
+    import difflib
+    a, b = [norm(w) for w in script_words], [norm(w["text"]) for w in heard]
+    st, en = [None] * len(a), [None] * len(a)
+    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(blk.size):
+            st[blk.a + k], en[blk.a + k] = heard[blk.b + k]["start"], heard[blk.b + k]["end"]
+    ok = sum(x is not None for x in st)
+    if ok < len(a) * 0.6: return None
+    known = [i for i in range(len(a)) if st[i] is not None]
+    for i in range(len(a)):
+        if st[i] is not None: continue
+        lo = max([k for k in known if k < i], default=None); hi = min([k for k in known if k > i], default=None)
+        t0 = en[lo] if lo is not None else 0.05; t1 = st[hi] if hi is not None else total - 0.1
+        n = (hi if hi is not None else len(a)) - (lo if lo is not None else -1)
+        pos = i - (lo if lo is not None else -1)
+        st[i] = t0 + (t1 - t0) * (pos - 1) / n; en[i] = t0 + (t1 - t0) * pos / n
+    miss = [script_words[i] for i in range(len(a)) if i not in set(known)]
+    print(f"tts: tempos reais em {ok}/{len(a)} palavras; o whisper ouviu diferente: {miss[:20]}", file=sys.stderr)
+    print("tts: ouvido:", " ".join(w["text"] for w in heard)[:900], file=sys.stderr)
+    return [{"text": w, "start": st[i], "end": en[i]} for i, w in enumerate(script_words)]
 
 async def joined(scenes, cfg, outdir):
     import subprocess
-    texts = [with_stop(s["narration"]) for s in scenes]
+    texts = joined_text(scenes)
     full = os.path.join(outdir, "full.mp3")
-    words = await speak(" ".join(texts), dict(cfg), full)
+    words = await speak(spoken(" ".join(texts)), dict(cfg), full)
     total = mp3_duration(full)
-    # fronteira estimada de cada cena = fim da última palavra dela; ajusta para a pausa real mais próxima
+    script_words = " ".join(texts).split()
     counts = [len(t.split()) for t in texts]
-    if len(words) != sum(counts): words = estimate_words(" ".join(texts), total)
-    sil = silences(full)
+    heard = whisper_words(full)
+    real = map_words(script_words, heard, total) if heard else None
+    if real: words = real
+    elif len(words) != sum(counts): words = estimate_words(" ".join(texts), total)
+    else: words = [{**w, "text": t} for w, t in zip(words, script_words)]  # legenda com o texto original
     cuts, k = [0.0], 0
-    for n in counts[:-1]:
-        k += n
-        est = words[k - 1]["end"]
-        near = [(abs((a + b) / 2 - est), (a + b) / 2) for a, b in sil if abs((a + b) / 2 - est) < 0.9 and (a + b) / 2 > cuts[-1] + 0.4]
-        cuts.append(min(near)[1] if near else est + 0.05)
+    if real:
+        # corte no meio do respiro entre a última palavra da cena e a primeira da próxima: nunca no meio de palavra
+        for n in counts[:-1]:
+            k += n
+            cuts.append((words[k - 1]["end"] + words[k]["start"]) / 2)
+    else:
+        sil = silences(full)
+        for n in counts[:-1]:
+            k += n
+            est = words[k - 1]["end"]
+            near = [(abs((a + b) / 2 - est), (a + b) / 2) for a, b in sil if abs((a + b) / 2 - est) < 0.9 and (a + b) / 2 > cuts[-1] + 0.4]
+            cuts.append(min(near)[1] if near else est + 0.05)
     cuts.append(total)
     res, k = [], 0
     for i, s in enumerate(scenes):
         a, b = cuts[i], cuts[i + 1]
         f = os.path.join(outdir, f"scene-{i}.mp3")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", full, "-c:a", "libmp3lame", "-q:a", "3", f], check=True)
+        # fade curtinho nas pontas: sem estalo na emenda das cenas
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", full,
+                        "-af", f"afade=t=in:d=0.012,afade=t=out:st={max(0, b - a - 0.015):.3f}:d=0.015", "-c:a", "libmp3lame", "-q:a", "3", f], check=True)
         ws = [{"text": w["text"], "start": max(0.0, w["start"] - a), "end": max(0.05, w["end"] - a)} for w in words[k:k + counts[i]]]
         k += counts[i]
         if not ws: raise RuntimeError(f"cena {i} sem palavras")
-        dur = b - a
-        res.append({"audio": f"scene-{i}.mp3", "words": ws, "duration": max(float(s.get("min", 0)), dur + float(s.get("tail", 0.1)) * 0.3)})
+        # sem silêncio extra entre cenas quando a frase continua (vírgula, dois-pontos): antes somava pausa e quebrava o ritmo
+        cont = i + 1 < len(scenes) and not re.search(r"[.!?…]$", texts[i])
+        res.append({"audio": f"scene-{i}.mp3", "words": ws, "duration": max(float(s.get("min", 0)), (b - a) + (0 if cont else float(s.get("tail", 0.1)) * 0.3))})
     return res
 
 async def main():

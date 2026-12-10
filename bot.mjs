@@ -298,7 +298,7 @@ function fishDefault() {
 function voiceFor(c) {
   const v = kvGet(`voice:${c.id}`) || (process.env.FISH_API_KEY && fishDefault()) || {};
   const provider = v.provider || process.env.TTS_PROVIDER || (process.env.FISH_API_KEY && process.env.FISH_VOICE_ID ? 'fish' : 'edge');
-  if (provider === 'fish') return { provider, key: process.env.FISH_API_KEY, voice: v.voice || process.env.FISH_VOICE_ID || null, model: process.env.FISH_MODEL || 's2.1-pro' };
+  if (provider === 'fish') return { provider, key: process.env.FISH_API_KEY, voice: v.voice || process.env.FISH_VOICE_ID || null, model: process.env.FISH_MODEL || 's3-pro' };
   if (provider === 'eleven') return { provider, key: process.env.ELEVEN_API_KEY, voice: v.voice || process.env.ELEVEN_VOICE_ID || null, model: process.env.ELEVEN_MODEL || 'eleven_multilingual_v2' };
   return { provider: 'edge', voice: v.voice || c.reel_voice || process.env.REEL_VOICE || 'pt-BR-AntonioNeural' };
 }
@@ -330,7 +330,7 @@ async function startVoiceSamples(bot, chatId, c, text, only) {
   const mine = kvGet(`voice:${c.id}`);
   if (process.env.FISH_API_KEY) {
     const fv = (mine?.provider === 'fish' && mine.voice) || process.env.FISH_VOICE_ID;
-    providers.push({ provider: 'fish', label: fv ? 'fish-voz-clonada' : 'fish-padrao', key: process.env.FISH_API_KEY, voice: fv || null, model: process.env.FISH_MODEL || 's2.1-pro' });
+    providers.push({ provider: 'fish', label: fv ? 'fish-voz-clonada' : 'fish-padrao', key: process.env.FISH_API_KEY, voice: fv || null, model: process.env.FISH_MODEL || 's3-pro' });
   }
   if (process.env.ELEVEN_API_KEY) {
     const ev = (mine?.provider === 'eleven' && mine.voice) || process.env.ELEVEN_VOICE_ID;

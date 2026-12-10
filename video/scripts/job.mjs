@@ -155,6 +155,8 @@ try {
       return { audio: null, words, duration: Math.max(s.min || 0, t + (s.tail ?? 0.45)) };
     });
   } else if (ttsJob.script.scenes.length) {
+    // narração corrida: o tts.py mede o tempo real de cada palavra com o whisper para cortar as cenas entre palavras
+    if (ttsJob.script.scenes.length > 1) try { execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' }); } catch (e) { console.error('faster-whisper:', e.message); }
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), jobFile, PUB], { stdio: 'inherit' });
     audio = JSON.parse(fs.readFileSync(path.join(PUB, 'words.json'), 'utf8'));
   } else audio = [];
