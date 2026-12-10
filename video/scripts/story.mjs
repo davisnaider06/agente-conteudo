@@ -205,8 +205,8 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 // ---------- tipo "mascote 3D" ----------
 const CLAY = 'Cute 3D toy animation render (soft clay / vinyl toy look), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
 // trava de identidade: o boneco não pode virar bicho nem ganhar partes novas
-const LOCK = 'It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth unless smiling simply; do not add, remove or change body parts; same size proportions as the reference.';
-const NEG = 'dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
+const LOCK = 'Exactly ONE mascot in the image, never duplicated. It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth unless smiling simply; do not add, remove or change body parts; same size proportions as the reference.';
+const NEG = 'two mascots, duplicate character, dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
 const MOODS = { normal: 'with a friendly expression', triste: 'sad, droopy eyes, desaturated gray-tinted body', feliz: 'very happy, big smile, bouncing', focado: 'focused, wearing small work goggles', surpreso: 'surprised, eyes wide open' };
 
 /** Mascote: 1 imagem de referência (semente fixa por marca) + 1 imagem por cena + clipe animado sem som por cena. */

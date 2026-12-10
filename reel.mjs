@@ -94,8 +94,20 @@ async function researchFacts(api, brandJson, theme) {
 const factsBlock = (f) => (f ? `\n\nFATOS PESQUISADOS (use os nomes e números daqui):\n${f}` : '');
 
 // segunda passada: editor de retenção. Reescreve as cenas fracas mantendo o formato (≈ US$ 0,04).
-async function retentionPass(api, schema, r, label) {
-  if (process.env.REEL_EDITOR === 'off') return r;
+const narrWords = (x) => (x.scenes || x.shots || []).reduce((n, s) => n + String(s.narration || '').split(/\s+/).filter(Boolean).length, 0);
+async function retentionPass(api, schema, r0, label, maxWords) {
+  // trava de duração: vídeo longo demais perde retenção (o motion de 10/12 saiu com 88 s)
+  const trim = async (x) => {
+    if (narrWords(x) <= maxWords) return x;
+    try {
+      const m = await api.parse({ model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(schema) },
+        messages: [{ role: 'user', content: `Este roteiro de reel tem ${narrWords(x)} palavras de narração e o MÁXIMO é ${maxWords}. Corte para ${Math.round(maxWords * 0.9)} palavras ou menos: remova cenas redundantes e frases que não acrescentam, mantenha o gancho, a virada e o CTA. Mesmo formato JSON.\n\n${JSON.stringify(x)}` }] });
+      check(m, `${label} (corte)`);
+      return m.parsed_output && narrWords(m.parsed_output) < narrWords(x) ? m.parsed_output : x;
+    } catch (e) { console.error('corte falhou:', e.message); return x; }
+  };
+  const r = r0;
+  if (process.env.REEL_EDITOR === 'off') return trim(r);
   try {
     const msg = await api.parse({
       model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(schema) },
@@ -107,20 +119,20 @@ async function retentionPass(api, schema, r, label) {
         `- re-gancho a cada 2 ou 3 cenas; corte qualquer frase que não acrescente informação.\n` +
         `- imagem: o prompt de imagem de cada cena mostra literalmente o que a fala daquela cena diz? Se não, reescreva o prompt.\n` +
         `- elementos na tela (heading/items/overlay) batem com a fala da cena.\n` +
-        `Mantenha o mesmo formato JSON, o mesmo tema, o tamanho (número de cenas e palavras dentro dos limites) e todos os campos que já estão bons.\n\nROTEIRO:\n${JSON.stringify(r)}` }],
+        `Mantenha o mesmo formato JSON, o mesmo tema e todos os campos que já estão bons. LIMITE DURO: no máximo ${maxWords} palavras de narração no total (hoje: ${narrWords(r)}). Profundidade vem de ser específico, não de falar mais.\n\nROTEIRO:\n${JSON.stringify(r)}` }],
     });
     check(msg, `${label} (editor)`);
-    return msg.parsed_output || r;
+    return trim(msg.parsed_output || r);
   } catch (e) {
     console.error('editor de retenção falhou:', e.message);
-    return r;
+    return trim(r);
   }
 }
 
 const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segundos) em pt-BR.
 O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
 
-ESTRUTURA: 8 a 10 cenas curtas (ritmo rápido, a tela muda a cada 2 a 4 segundos). Cada cena tem uma narração de 8 a 16 palavras (o total do vídeo deve somar 100 a 140 palavras).
+ESTRUTURA: 8 a 10 cenas curtas (ritmo rápido, a tela muda a cada 2 a 4 segundos). Cada cena tem uma narração de 8 a 14 palavras (o total do vídeo deve somar 95 a 120 palavras, NUNCA mais de 125: vídeo de 40 a 50 s).
 1ª cena: visual "hook", gancho forte nos 3 primeiros segundos (número, contraste ou promessa concreta). heading de no máximo 8 palavras.
 Meio: alterne visuais. Use pelo menos 3 tipos diferentes entre "stat", "chat", "list", "steps", "compare".
 Última cena: visual "cta", pergunta ou ação específica ("Comente AGENTE"), nunca "siga para mais dicas".
@@ -169,7 +181,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
-  const r = previous ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel');
+  const r = previous ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel', 125);
   const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
   return { ...r, facts, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
@@ -297,7 +309,7 @@ ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas). Escolh
 A) Método: gancho com número/resultado -> o segredo (nome da técnica/ferramenta) -> como funciona (2-3 cenas com passos reais) -> resultado com número -> contraste antes x agora -> CTA.
 B) Lista/ranking: gancho "N coisas que..." -> um bloco por item (title = nome real do item; narração = o que faz + um dado) -> o melhor por último -> CTA.
 C) App/solução para uma dor: a dor do dia a dia bem concreta (cena reconhecível, hora, valor) -> a solução (nome real) -> mostrando funcionando (notificação, conversa, recibo) -> o final surpreendente -> CTA.
-Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 70 a 95 palavras de narração no total, vídeo de 25 a 35 segundos.
+Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 65 a 85 palavras de narração no total, vídeo de 25 a 32 segundos.
 
 {{COPY}}
 
@@ -305,6 +317,7 @@ CAMPOS DE CADA CENA:
 - title: etiqueta do topo, 2 a 4 palavras (ex.: "VIRALIZEI EM 1 SEMANA", "5 · claude-code-setup"). No look "arcade" escreva em minúsculas e marque UMA palavra com asteriscos para destacar em itálico colorido (ex.: "os 5 *plugins*", "corta a *enrolação*"); no "oficina" use CAIXA ALTA sem asteriscos.
 - narration: 5 a 9 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
 - image_prompt EM INGLÊS (20 a 40 palavras): a TRADUÇÃO VISUAL LITERAL da narração DESTA cena. Quem assistir sem som precisa entender o que está sendo dito. Ex.: narração "postei 30 vídeos em 30 dias" -> "the mascot pinning 30 tiny glowing phone screens onto a giant wall calendar"; narração "o Claude escreveu o roteiro" -> "the mascot reading a long paper script that prints out of a friendly orange computer". Proibido objeto aleatório ou decorativo que não tenha a ver com a frase. SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
+- ENQUADRAMENTO (como nas referências que o cliente aprovou): o mascote é GRANDE na tela, ocupando 40% a 60% da altura do quadro, perto da câmera. Use medium shot e close-up em quase todas as cenas; no máximo 2 wide shots no vídeo inteiro. Sempre exatamente UM mascote na imagem (nunca duplicado, nunca vários; a exceção é o overlay "bonecos"). No máximo 1 ou 2 objetos grandes e simples por cena, perto do mascote; nada de palco enorme vazio nem objetos minúsculos. Comece o image_prompt pelo enquadramento (ex.: "Medium close-up, the mascot fills the lower half of the frame, ...").
 - motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan). UMA ação por clipe, com antecipação (se prepara antes do gesto) e exagero cartoon (squash and stretch). Alterne a câmera entre cenas; whip pan na virada de bloco.
 - mood: emoção do mascote (triste na parte de "antes").
 - overlay: elemento gráfico por cima do vídeo:
@@ -323,12 +336,12 @@ CAMPOS DE CADA CENA:
   - recibo: recibo/fatura imprimindo, value = total (ex.: "R$ 0,00"), items = 3 a 6 linhas "item|valor" (ex.: ["Netflix|R$ 55","Spotify|R$ 23"])
   - nenhum: value "" e items []
   cue: UMA palavra exata da narração da cena em que o elemento deve aparecer (ex.: o número ou o nome falado); "" para aparecer no começo.
-  USE OVERLAY EM QUASE TODAS AS CENAS (é o que deixa o vídeo rico), variando os tipos; o último é sempre cta.
+  Use overlay em 3 a 5 cenas no máximo (só onde um número, uma tela ou uma lista ajuda a entender), as outras com "nenhum": a cena 3D é a estrela, tela poluída de caixinhas deixa o vídeo amador. O último é sempre cta.
 
 MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
 {{MASCOT}}
 set EM INGLÊS (20 a 35 palavras): UM cenário 3D de brinquedo para o vídeo inteiro (como um set de filmagem), com luz e cores marcantes. Ex. oficina: "cozy toy workshop with pegboard full of tools, warm desk lamps, colorful paint cans on shelves, wooden floor, purple night window". Ex. arcade: "retro arcade room with glowing numbered tiles on the walls, neon cyan and magenta trim, dark teal panels, grid floor".
-look: "oficina" (luz quente, etiqueta branca, legenda uma palavra por vez) ou "arcade" (neon, etiqueta de papel com fita, legenda em recortes de revista). Escolha pelo tema; listas/rankings combinam com arcade.
+look: "oficina" (luz quente, etiqueta branca, legenda uma palavra por vez) ou "arcade" (neon, etiqueta de papel com fita, legenda em recortes de revista). Use "oficina" (o que o cliente aprovou); "arcade" só para ranking de ferramentas. O set é um CANTO aconchegante e próximo (bancada, parede com prateleiras, mesa), não um estúdio grande.
 palette: paleta do vídeo (mesmas opções: neon_roxo, por_do_sol, verde_menta, vermelho_forte, creme_laranja, preto_amarelo, rosa_choque, oceano_profundo, terra_quente, branco_minimal, vinho_dourado, lima_eletrico).
 cta_word: a palavra do CTA em caixa alta.
 LEGENDA (caption): 3 a 5 linhas com o gancho e o CTA. hashtags: 5 a 8.`;
@@ -348,7 +361,7 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
-  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote');
+  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', 85);
   if (mascot) r.mascot = mascot;
   r.shots = r.shots.slice(0, 12);
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;

@@ -37,7 +37,7 @@ jobs:
           cache-dependency-path: video/package-lock.json
       - name: Dependências
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-color-emoji ffmpeg > /dev/null
+          for i in 1 2 3 4; do sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-color-emoji ffmpeg > /dev/null && break; echo "apt falhou, tentando de novo ($i)"; sleep 15; done; command -v ffmpeg
           pip install -q edge-tts==7.4.2 mutagen==1.47.0 numpy
           npm ci --no-audit --no-fund
       - name: Renderizar e enviar
