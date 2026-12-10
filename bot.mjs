@@ -536,7 +536,7 @@ async function handleReelJob(req, res) {
         : reel.kind === 'mascote'
         ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
-      brand: { ...brandForVideo(c.brand), style: reel.style === 'tech' || (reel.style !== 'creme' && kvGet(`style:${c.id}`) === 'tech') ? 'tech' : 'creme', look: null }, // motion: creme (aprovado) por padrão; tech só se pedido; sem paleta aleatória
+      brand: { ...brandForVideo(c.brand), style: reel.style === 'tech' ? 'tech' : 'creme', look: null }, // motion: sempre creme (aprovado); tech só se o reel pedir; sem paleta aleatória
       clientId: c.id,
       brandId: c.brand,
       tts: voiceFor(c),
