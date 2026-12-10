@@ -14,6 +14,7 @@ import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
+import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -446,8 +447,16 @@ async function ensureResearch(c, force = false) {
 async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only, style } = {}) {
   let idea = null;
   const st = style ?? styleForSlot(planOf(c), replaceSlot ?? slot);
+  // 0º: banco de temas aprovados pelo admin (/temas). Com banco criado, só usa tema de fora se não houver aprovado.
+  if (bankOf(c.id)) {
+    idea = takeApproved(c.id);
+    if (idea) console.log(`agenda ${c.id}: tema do banco: ${idea.theme}`);
+    else await notifyAdmins(null, `⚠️ ${c.name}: nenhum tema aprovado no banco, usei um tema automático neste post. Aprove o lote de temas (ou mande /temas).`);
+    const bk = bankOf(c.id);
+    if (approvedLeft(bk) <= THEMES_LOW && !pendingCount(bk)) refillThemes(c);
+  }
   // 1º: tema adaptado de um viral do nicho (moldes do /tendencias e /viral); 2º: fila da pesquisa semanal
-  try {
+  if (!idea) try {
     const brandJson = fs.readFileSync(path.join(brandDir(c.brand), 'brand.json'), 'utf8');
     idea = await themeFromVirals({ clientId: c.id, brandJson, kind: st || 'motion' });
     if (idea) console.log(`agenda ${c.id}: tema do viral (${idea.from}): ${idea.theme}`);
@@ -472,6 +481,8 @@ async function agendaTick() {
   for (const c of clients) {
     const plan = planOf(c);
     if (!plan?.active || !PLANS[plan.freq]) continue;
+    const bk = bankOf(c.id);
+    if ((!bk || now - (bk.batchAt ?? 0) > 7 * 24 * 3600e3) && hasBrand(c)) refillThemes(c); // lote semanal de temas para o admin
     const reel = state.reels[c.id];
     const b = botFor(reel?.only ?? ownBotOf(c));
     try {
@@ -521,6 +532,36 @@ function agendaStatus() {
       next && !reel?.slot ? `próximo: ${fmtSlot(next)}` : ''].filter(Boolean).join(' | ');
   }).join('\n');
 }
+// ---------- banco de temas (admin aprova, agenda usa) ----------
+const themesBusy = new Set();
+const themesLastTry = new Map();
+function themesMsg(c, bank) {
+  const rev = bank.review || [];
+  const lines = rev.map((i, n) => { const x = bank.items[i]; return `${x.status === 'cut' ? '❌' : '✅'} ${n + 1}. ${x.theme}\n      🎣 "${x.hook}"`; });
+  return `🗂️ Temas de ${c.name} para a agenda (${rev.length})\nToque no número para cortar (❌) ou trazer de volta (✅). Depois toque em Aprovar: a agenda só usa os aprovados, nesta ordem.\n\n${lines.join('\n\n')}`;
+}
+function themesKb(c, bank) {
+  const btns = (bank.review || []).map((i, n) => InlineKeyboard.text(`${bank.items[i].status === 'cut' ? '❌' : '✅'} ${n + 1}`, `tmx:${c.id}:${i}`));
+  const rows = [];
+  for (let k = 0; k < btns.length; k += 5) rows.push(btns.slice(k, k + 5));
+  rows.push([InlineKeyboard.text('✅ Aprovar os marcados', `tmok:${c.id}`)]);
+  return InlineKeyboard.from(rows);
+}
+async function sendThemeBatch(c, chatIds = ADMINS) {
+  const brandJson = fs.readFileSync(path.join(brandDir(c.brand), 'brand.json'), 'utf8');
+  const { bank, costUsd } = await generateThemeBatch({ clientId: c.id, brandJson, onBudgetAlert: () => notifyAdmins(null, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`) });
+  const text = themesMsg(c, bank).slice(0, 4000);
+  for (const a of chatIds) await mainBot.api.sendMessage(a, text, { reply_markup: themesKb(c, bank) }).catch((e) => console.error('temas', e.message));
+  console.log(`temas ${c.id}: lote de ${bank.review.length} enviado (US$ ${costUsd.toFixed(3)})`);
+  return bank;
+}
+// gera e manda um lote novo sem travar a agenda; se falhar, tenta de novo só em 6h
+function refillThemes(c) {
+  if (themesBusy.has(c.id) || Date.now() - (themesLastTry.get(c.id) ?? 0) < 6 * 3600e3) return;
+  themesBusy.add(c.id); themesLastTry.set(c.id, Date.now());
+  sendThemeBatch(c).catch((e) => { console.error('temas', c.id, e); notifyAdmins(null, `❌ Banco de temas (${c.name}): ${e.message}`); }).finally(() => themesBusy.delete(c.id));
+}
+
 let lastTick = 0;
 const tickSoon = () => { if (Date.now() - lastTick < 60e3) return; lastTick = Date.now(); agendaTick().catch((e) => console.error('agendaTick', e)); };
 
@@ -610,6 +651,7 @@ Volte ao link de cadastro para terminar os outros passos, ou já me mande um tem
 /plano: agenda automática (diario, 3x, semanal)
 /concorrentes, /pesquisa: análise do nicho
 /agendados: o que está programado
+/temas: lote de temas para aprovar (a agenda só usa os aprovados); /temas ver: fila aprovada
 /estilo: visual dos reels (tech, creme, historia ou mascote)` : ''));
   });
 
@@ -904,6 +946,42 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       await ctx.reply(`📊 ${c.name}\n\n${r.summary}\n\nIdeias na fila:\n${ideas}${r.notes.length ? `\n\nAvisos: ${r.notes.join('; ')}` : ''}\n\n💰 US$ ${r.costUsd.toFixed(3)}`);
     } catch (e) { await ctx.reply(`❌ Pesquisa falhou: ${e.message}`); }
     finally { ctx.api.deleteMessage(ctx.chat.id, st.message_id).catch(() => {}); }
+  });
+
+  bot.command('temas', async (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const bank = bankOf(c.id);
+    if (ctx.match.trim().toLowerCase() === 'ver') {
+      const ok = (bank?.items || []).filter((x) => x.status === 'ok');
+      return ctx.reply(`🗂️ ${c.name}: ${ok.length} tema(s) aprovado(s) na fila${pendingCount(bank) ? `, ${pendingCount(bank)} esperando revisão` : ''}.\n\n${ok.map((x, i) => `${i + 1}. ${x.theme}\n   🎣 "${x.hook}"`).join('\n\n') || 'Use /temas para gerar um lote.'}`);
+    }
+    if (!hasBrand(c)) return ctx.reply('Essa marca ainda não tem cadastro.');
+    if (themesBusy.has(c.id)) return ctx.reply('⏳ Já estou gerando os temas dessa marca.');
+    const st = await ctx.reply(`🗂️ Gerando ${c.name}: lote de temas a partir dos virais e da marca...`);
+    themesBusy.add(c.id); themesLastTry.set(c.id, Date.now());
+    try { await sendThemeBatch(c, [ctx.chat.id]); }
+    catch (e) { await ctx.reply(`❌ Temas: ${e.message}`); }
+    finally { themesBusy.delete(c.id); ctx.api.deleteMessage(ctx.chat.id, st.message_id).catch(() => {}); }
+  });
+
+  bot.callbackQuery(/^(tmx|tmok):([^:]+)(?::(\d+))?$/, async (ctx) => {
+    if (!isAdmin(ctx.chat.id)) return ctx.answerCallbackQuery('Sem permissão.');
+    const [, action, clientId, idx] = ctx.match;
+    const c = clientById(clientId), bank = c && bankOf(c.id);
+    if (!bank?.review?.length) return ctx.answerCallbackQuery('Esse lote já foi revisado.');
+    if (action === 'tmx') {
+      const it = bank.items[Number(idx)];
+      if (!it || !bank.review.includes(Number(idx))) return ctx.answerCallbackQuery();
+      it.status = it.status === 'cut' ? 'pending' : 'cut'; saveBank(c.id, bank);
+      await ctx.answerCallbackQuery(it.status === 'cut' ? 'Cortado' : 'Mantido');
+      return ctx.editMessageText(themesMsg(c, bank).slice(0, 4000), { reply_markup: themesKb(c, bank) }).catch(() => {});
+    }
+    let ok = 0, cut = 0;
+    for (const i of bank.review) { const it = bank.items[i]; if (it.status === 'pending') { it.status = 'ok'; ok++; } else if (it.status === 'cut') cut++; }
+    bank.review = null; saveBank(c.id, bank);
+    await ctx.answerCallbackQuery('Aprovado');
+    await ctx.editMessageText(`🗂️ ${c.name}: ${ok} tema(s) aprovado(s), ${cut} cortado(s). A agenda usa ${approvedLeft(bank)} tema(s) aprovado(s) na fila. /temas ver mostra a fila.`).catch(() => {});
   });
 
   bot.command('agenda', (ctx) => {
