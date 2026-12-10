@@ -479,7 +479,7 @@ async function agendaTick() {
       const slot = nextSlot(plan, Math.max(now - 60e3, state.doneSlots[c.id] ?? 0));
       if (!slot || now < slot - LEAD_H * 3600e3) continue;
       preparing.add(c.id); lastPrep.set(c.id, now);
-      try { await nextIdeaReel(c, { slot }); } finally { preparing.delete(c.id); }
+      try { await nextIdeaReel(c, { slot }); } finally { preparing.delete(c.id); if (state.reels[c.id]) lastPrep.delete(c.id); } // deu certo: o próximo horário pode começar logo
     } catch (e) {
       console.error('agenda', c.id, e);
       await notifyAdmins(null, `❌ Agenda (${c.name}): ${e.message}`);
