@@ -169,7 +169,7 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
 
 // ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
 const Overlay = z.object({
-  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta']),
+  type: z.enum(['nenhum', 'contador', 'barras', 'camadas', 'celular', 'cta', 'estrelas', 'repo', 'mais', 'grafico', 'bonecos']),
   value: z.string(),
   items: z.array(z.string()),
 });
@@ -214,8 +214,13 @@ CAMPOS DE CADA CENA:
   - camadas: items = 3 a 4 palavras empilhadas (ex.: ["GANCHO","RITMO","CORES","CORTES"])
   - celular: value = texto curto na tela do celular (ex.: "MEU TEXTO")
   - cta: value = a PALAVRA do CTA, items = [@ da marca]
+  - estrelas: selo de estrelas do GitHub contando, value = número (ex.: "300000"), items = [nome do repo]
+  - repo: cartão de repositório do GitHub, value = "dono/nome", items = [descrição curta, estrelas ex. "128k", linguagem ex. "TypeScript"]
+  - mais: explosão de ícones "+" e emojis subindo, value = texto curto do ganho (ex.: "+10h/semana"), items = 3 a 5 emojis
+  - grafico: gráfico de linha subindo, value = variação (ex.: "+340%"), items = [rótulo]
+  - bonecos: vários mascotes pequenos trabalhando juntos (time), value = "", items = 2 a 4 tarefas (ex.: ["PESQUISA","ESCREVE","TESTA"])
   - nenhum: value "" e items []
-  Use overlay em metade das cenas, no máximo; o último é sempre cta.
+  USE OVERLAY EM QUASE TODAS AS CENAS (é o que deixa o vídeo rico), variando os tipos; o último é sempre cta.
 
 MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
 {{MASCOT}}

@@ -150,7 +150,131 @@ function Cta({ value, handle, pal, dur }) {
   );
 }
 
-function Scene({ sh, a, dur, i, pal, isNewTitle, handle }) {
+
+const fmtK = (v) => { const n = Number(String(v).replace(/\D/g, '')) || 0; return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.0', '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n); };
+
+// selo de estrelas do GitHub: conta até o valor, com faíscas
+function Stars({ value, repo, pal }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const s = spring({ frame, fps, config: { damping: 10, mass: 0.5 } });
+  const n = Number(String(value).replace(/\D/g, '')) || 100000;
+  const cur = Math.round(n * interpolate(frame, [4, 34], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) }));
+  return (
+    <div style={{ position: 'absolute', top: 210, left: 0, right: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+      <div style={{ transform: `scale(${s}) rotate(${(1 - s) * 20 - 3}deg)`, background: '#161B22', border: '3px solid #30363D', borderRadius: 18, padding: '12px 24px', display: 'flex', alignItems: 'center', gap: 14, boxShadow: '0 8px 0 rgba(0,0,0,0.45)' }}>
+        <span style={{ fontSize: 54, filter: `drop-shadow(0 0 ${8 + Math.sin(frame / 3) * 6}px #FFD400)` }}>⭐</span>
+        <span style={{ fontFamily: '"Archivo Black"', fontSize: 56, color: '#fff' }}>+{fmtK(cur)}</span>
+      </div>
+      {repo ? <div style={{ fontFamily: '"Rubik"', fontWeight: 800, fontSize: 24, color: '#fff', background: '#161B22cc', padding: '4px 14px', borderRadius: 8, opacity: s }}>{repo}</div> : null}
+      {Array.from({ length: 10 }, (_, k) => {
+        const a = (k / 10) * Math.PI * 2, d = interpolate(frame, [30, 50], [0, 170 + (k % 3) * 30], clamp), o = interpolate(frame, [30, 40, 58], [0, 1, 0], clamp);
+        return <span key={k} style={{ position: 'absolute', top: 40 + Math.sin(a) * d, left: `calc(50% + ${Math.cos(a) * d}px)`, fontSize: 26, opacity: o }}>{k % 2 ? '✦' : '⭐'}</span>;
+      })}
+      <Sfx at={2} name="pop" /><Sfx at={34} name="ding" volume={0.35} />
+    </div>
+  );
+}
+
+// cartão de repositório do GitHub com botão Star sendo clicado
+function Repo({ value, items, pal, dur }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const s = spring({ frame, fps, config: { damping: 12 } });
+  const starred = frame > dur * 0.45;
+  const [desc, stars, lang] = [items[0] || '', items[1] || '10k', items[2] || 'TypeScript'];
+  return (
+    <div style={{ position: 'absolute', top: 210, left: 46, right: 46, background: '#0D1117', border: '2px solid #30363D', borderRadius: 18, padding: '20px 22px', boxShadow: '0 10px 0 rgba(0,0,0,0.45)', transform: `translateY(${(1 - s) * -300}px) rotate(${(1 - s) * -6}deg)`, fontFamily: '"Rubik"', color: '#E6EDF3' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontWeight: 900, fontSize: 28, color: '#58A6FF' }}>📦 {value || 'repo'}</span>
+        <span style={{ fontWeight: 800, fontSize: 20, padding: '6px 12px', borderRadius: 8, border: '1px solid #30363D', background: starred ? '#FFD40022' : '#21262D', transform: `scale(${starred ? 1 + Math.max(0, 0.2 - (frame - dur * 0.45) / 40) : 1})` }}>{starred ? '⭐ Starred' : '☆ Star'}</span>
+      </div>
+      <div style={{ fontSize: 22, color: '#8B949E', margin: '10px 0 14px', fontWeight: 800 }}>{desc}</div>
+      <div style={{ display: 'flex', gap: 22, fontSize: 20, fontWeight: 800, color: '#8B949E' }}>
+        <span><span style={{ color: pal[2] }}>●</span> {lang}</span><span>⭐ {stars}</span><span>🍴 {Math.max(1, Math.round((parseFloat(stars) || 10) / 8))}k</span>
+      </div>
+      <Sfx at={2} name="whoosh" volume={0.25} /><Sfx at={dur * 0.45} name="click" />
+    </div>
+  );
+}
+
+// explosão de "+" e emojis subindo, com o ganho no meio
+function Plus({ value, items, pal }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const emo = items.length ? items : ['🚀', '💰', '⚡', '✅'];
+  const s = spring({ frame: frame - 4, fps, config: { damping: 9, mass: 0.5 } });
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none' }}>
+      {Array.from({ length: 16 }, (_, k) => {
+        const x = 60 + ((k * 137) % 600), d = (k % 5) * 6;
+        const y = interpolate(frame - d, [0, 60], [1050, 250 + (k % 4) * 60], { ...clamp, easing: Easing.out(Easing.quad) });
+        const o = interpolate(frame - d, [0, 8, 50, 70], [0, 1, 1, 0], clamp);
+        const isPlus = k % 2 === 0;
+        return <div key={k} style={{ position: 'absolute', left: x, top: y, opacity: o, transform: `rotate(${Math.sin(frame / 6 + k) * 15}deg) scale(${0.8 + (k % 3) * 0.2})`,
+          ...(isPlus ? { width: 46, height: 46, borderRadius: 12, background: pal[2], color: '#111', fontFamily: '"Archivo Black"', fontSize: 38, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 5px 0 rgba(0,0,0,0.35)' } : { fontSize: 46 }) }}>{isPlus ? '+' : emo[k % emo.length]}</div>;
+      })}
+      {value ? <div style={{ position: 'absolute', top: 330, left: 0, right: 0, textAlign: 'center' }}>
+        <span style={{ display: 'inline-block', background: '#fff', color: '#111', fontFamily: '"Archivo Black"', fontSize: 64, padding: '8px 22px', borderRadius: 14, boxShadow: `0 8px 0 ${pal[2]}`, transform: `scale(${s}) rotate(-3deg)` }}>{value}</span>
+      </div> : null}
+      <Sfx at={4} name="pop" /><Sfx at={14} name="pop" volume={0.2} /><Sfx at={24} name="ding" volume={0.25} />
+    </AbsoluteFill>
+  );
+}
+
+// gráfico de linha subindo com seta e rótulo
+function Chart({ value, label, pal }) {
+  const frame = useCurrentFrame();
+  const p = interpolate(frame, [4, 36], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
+  const pts = [[0, 210], [80, 190], [160, 200], [240, 150], [320, 160], [400, 90], [480, 40]];
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');
+  const len = 640;
+  return (
+    <div style={{ position: 'absolute', top: 220, left: 70, width: 580, background: '#ffffffee', borderRadius: 18, padding: 18, boxShadow: '0 8px 0 rgba(0,0,0,0.4)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: '"Archivo Black"', fontSize: 24, color: '#111' }}><span>{label || 'CRESCIMENTO'}</span><span style={{ color: '#16A34A', opacity: p }}>{value || '+240%'} ▲</span></div>
+      <svg width={520} height={230} viewBox="0 0 500 230" style={{ marginTop: 8 }}>
+        {[60, 120, 180].map((y) => <line key={y} x1={0} x2={500} y1={y} y2={y} stroke="#0001" strokeWidth={2} />)}
+        <path d={`${d} L480 230 L0 230 Z`} fill={pal[2]} opacity={0.18 * p} />
+        <path d={d} fill="none" stroke={pal[2] === '#FFD400' ? '#111' : pal[2]} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={len} strokeDashoffset={len * (1 - p)} />
+        <circle cx={pts[6][0]} cy={pts[6][1]} r={12 * p} fill="#16A34A" />
+      </svg>
+      <Sfx at={4} name="whoosh" volume={0.2} /><Sfx at={36} name="ding" volume={0.3} />
+    </div>
+  );
+}
+
+// time de mascotes pequenos, cada um com uma tarefa
+function Team({ items, pal, img }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const list = (items.length ? items : ['PESQUISA', 'CRIA', 'TESTA']).slice(0, 4);
+  return (
+    <div style={{ position: 'absolute', top: 230, left: 30, right: 30, display: 'flex', justifyContent: 'space-around' }}>
+      {list.map((t, k) => {
+        const s = spring({ frame: frame - k * 6, fps, config: { damping: 10 } });
+        const hop = Math.abs(Math.sin(frame / 4 + k)) * 14;
+        return <div key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, transform: `scale(${s})` }}>
+          <div style={{ background: '#fff', color: '#111', fontFamily: '"Archivo Black"', fontSize: 18, padding: '4px 10px', borderRadius: 6, boxShadow: `0 4px 0 ${pal[2]}` }}>{t}</div>
+          {img ? <Img src={staticFile(img)} style={{ width: 110, transform: `translateY(${-hop}px) rotate(${Math.sin(frame / 5 + k) * 6}deg)` }} />
+            : <div style={{ width: 90, height: 80, borderRadius: 18, background: pal[2], transform: `translateY(${-hop}px)` }} />}
+          <Sfx at={k * 6} name="pop" volume={0.18} />
+        </div>;
+      })}
+    </div>
+  );
+}
+
+// ícones flutuando o tempo todo (vida no fundo)
+function Ambient({ pal }) {
+  const frame = useCurrentFrame();
+  const icons = ['✦', '+', '⭐', '✦', '+', '•'];
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none' }}>
+      {icons.map((ic, k) => {
+        const x = (k * 151 + 40) % 680, y = 1100 - ((frame * (0.8 + k * 0.15) + k * 230) % 1000);
+        return <span key={k} style={{ position: 'absolute', left: x, top: y, color: k % 2 ? pal[2] : '#fff', opacity: 0.35, fontSize: 22 + (k % 3) * 8, fontFamily: '"Archivo Black"', transform: `rotate(${frame * (k % 2 ? 2 : -2)}deg)` }}>{ic}</span>;
+      })}
+    </AbsoluteFill>
+  );
+}
+
+function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img }) {
   const frame = useCurrentFrame();
   const punch = interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
   const k = frame / Math.max(dur, 1);
@@ -159,17 +283,23 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle }) {
   return (
     <AbsoluteFill style={{ background: '#000' }}>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
-      <AbsoluteFill style={{ transform: `scale(${punch})` }}>
+      <AbsoluteFill style={{ transform: `scale(${punch + Math.sin(frame / 20) * 0.01}) translate(${Math.sin(frame / 17) * 6}px, ${Math.cos(frame / 23) * 5}px)` }}>
         {sh.clip
           ? <OffthreadVideo src={staticFile(sh.clip)} muted playbackRate={Math.min(1, Math.max(0.55, clipFrames / dur))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Img src={staticFile(sh.img)} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${1.05 + k * 0.1})` }} /> : null}
       </AbsoluteFill>
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 75%, rgba(0,0,0,0.4) 100%)' }} />
+      <Ambient pal={pal} />
       {o.type === 'contador' ? <Counter value={o.value} label={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'barras' ? <Bars items={o.items || []} pal={pal} /> : null}
       {o.type === 'camadas' ? <Layers items={o.items || []} pal={pal} dur={dur} /> : null}
       {o.type === 'celular' ? <Phone value={o.value} pal={pal} /> : null}
       {o.type === 'cta' ? <Cta value={o.value} handle={o.items?.[0] || handle} pal={pal} dur={dur} /> : null}
+      {o.type === 'estrelas' ? <Stars value={o.value} repo={o.items?.[0]} pal={pal} /> : null}
+      {o.type === 'repo' ? <Repo value={o.value} items={o.items || []} pal={pal} dur={dur} /> : null}
+      {o.type === 'mais' ? <Plus value={o.value} items={o.items || []} pal={pal} /> : null}
+      {o.type === 'grafico' ? <Chart value={o.value} label={o.items?.[0]} pal={pal} /> : null}
+      {o.type === 'bonecos' ? <Team items={o.items || []} pal={pal} img={img} /> : null}
       <TitleTag text={sh.title} isNew={isNewTitle} />
       <WordPlate words={a.words} pal={pal} />
       {i > 0 ? <Sfx name="whoosh" volume={0.18} /> : null}
@@ -198,7 +328,7 @@ export function Mascote({ script, brand, audio, music }) {
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
       {script.shots.map((sh, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
-          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} />
+          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} />
         </Sequence>
       ))}
     </AbsoluteFill>

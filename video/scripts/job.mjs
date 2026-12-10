@@ -68,6 +68,17 @@ try {
   fs.rmSync(PUB, { recursive: true, force: true });
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
+  // mascote enviado pelo cliente (video/assets/mascots/<cliente>.png + .json com a descrição)
+  const mFile = path.join(ROOT, 'assets', 'mascots', `${job.clientId || ''}.png`);
+  if (job.clientId && fs.existsSync(mFile)) {
+    fs.copyFileSync(mFile, path.join(PUB, 'mascot.png'));
+    job.brand.mascotImg = 'mascot.png';
+    const meta = path.join(ROOT, 'assets', 'mascots', `${job.clientId}.json`);
+    if (job.script.kind === 'mascote') {
+      job.script.mascotRef = `data:image/png;base64,${fs.readFileSync(mFile).toString('base64')}`;
+      if (fs.existsSync(meta)) job.script.mascot = JSON.parse(fs.readFileSync(meta, 'utf8')).description;
+    }
+  }
   const mascot = job.script.kind === 'mascote';
   if (mascot) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.narration); }); // 4 s quase sempre
   const story = job.script.kind === 'historia';

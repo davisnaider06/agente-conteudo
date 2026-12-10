@@ -179,11 +179,11 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
-  const ref = await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
+  const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
   const refUrl = ref.images?.[0]?.url;
   if (!refUrl) throw new Error('não gerou o mascote');
   const urls = await pool(script.shots, 6, async (sh, i) => {
-    const prompt = `${CLAY}. ${sh.image_prompt}. The mascot is the character from the reference image (same shape, colors, eyes and accessory: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. Leave the top 15% and bottom 20% of the frame visually simple.`;
+    const prompt = `${CLAY}. ${sh.image_prompt}. The mascot is the character from the reference image (same shape, colors, eyes and proportions: ${script.mascot}; render it as a cute 3D clay toy, not flat), ${MOODS[sh.mood] || MOODS.normal}. Leave the top 15% and bottom 20% of the frame visually simple.`;
     const r = await falRun(editModel, key, { prompt, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
     const url = r.images?.[0]?.url;
     if (!url) throw new Error('sem imagem');

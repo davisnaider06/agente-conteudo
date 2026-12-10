@@ -546,6 +546,21 @@ function Scene({ s, a, brand, idx, total, dur, startFrame, totalFrames }) {
   );
 }
 
+// mascote enviado pelo cliente (imagem): pula ao andar, estica/achata, balança ao falar, pula na comemoração
+function ImgMascot({ src, frame, walking, dir, pose, poseT, talking }) {
+  const hop = walking ? Math.abs(Math.sin(frame / 3.2)) * 26 : 0;
+  const jumpK = pose === 'jump' || pose === 'cheer' ? Math.max(0, Math.sin(Math.min(poseT, 36) / 36 * Math.PI)) : (pose === 'wave' ? Math.max(0, Math.sin(poseT / 5)) * 0.25 : 0);
+  const sq = walking ? 1 + Math.sin(frame / 1.6) * 0.06 : 1 + Math.sin(frame / 14) * 0.025;
+  const tilt = talking ? Math.sin(frame / 3) * 4 : walking ? Math.sin(frame / 3.2) * 6 : pose === 'point' ? -8 : 0;
+  return (
+    <div style={{ width: 200, height: 240, position: 'relative' }}>
+      <div style={{ position: 'absolute', left: 30, right: 30, bottom: 6, height: 14, borderRadius: '50%', background: 'rgba(0,0,0,0.35)', transform: `scaleX(${1 - jumpK * 0.4})` }} />
+      <Img src={staticFile(src)} style={{ position: 'absolute', left: 0, bottom: 14, width: 200, transformOrigin: '50% 100%',
+        transform: `translateY(${-hop - jumpK * 60}px) scaleX(${dir * (2 - sq)}) scaleY(${sq}) rotate(${tilt}deg)` }} />
+    </div>
+  );
+}
+
 // mascote atravessa o vídeo: anda até um lugar novo a cada cena e reage ao conteúdo
 const SPOTS = [70, 450, 110, 470, 90, 430, 120, 460];
 function MascotLayer({ script, audio, starts, durs, brand }) {
@@ -573,7 +588,9 @@ function MascotLayer({ script, audio, starts, durs, brand }) {
   const enter = i === 0 ? interpolate(f, [0, 8], [0, 1], clamp) : 1;
   return (
     <div style={{ position: 'absolute', left: x, top: 985, opacity: enter }}>
-      <Mascot frame={frame} walk={walking ? 1 : 0} dir={dir} pose={pose} poseT={poseT} talking={talking} c={brand.colors} size={180} />
+      {brand.mascotImg
+        ? <ImgMascot src={brand.mascotImg} frame={frame} walking={walking} dir={dir} pose={pose} poseT={poseT} talking={talking} />
+        : <Mascot frame={frame} walk={walking ? 1 : 0} dir={dir} pose={pose} poseT={poseT} talking={talking} c={brand.colors} size={180} />}
     </div>
   );
 }
