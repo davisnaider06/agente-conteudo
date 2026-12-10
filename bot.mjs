@@ -281,8 +281,15 @@ async function publishReelFor(bot, chatId, client) {
 
 // ---------- voz da narração ----------
 // Por cliente no kv (voice:<id>) ou padrão do servidor. A chave vai junto no job (fica só no Render, nunca no git).
+// voz padrão de todos os clientes: a última voz clonada no Fish (kv voice:default); cliente com voz própria (/voz) usa a dele
+function fishDefault() {
+  const d = kvGet('voice:default');
+  if (d?.voice) return d;
+  const any = kvKeys('voice:').map((k) => kvGet(k)).find((x) => x?.provider === 'fish' && x.voice);
+  return any || null;
+}
 function voiceFor(c) {
-  const v = kvGet(`voice:${c.id}`) || {};
+  const v = kvGet(`voice:${c.id}`) || (process.env.FISH_API_KEY && fishDefault()) || {};
   const provider = v.provider || process.env.TTS_PROVIDER || (process.env.FISH_API_KEY && process.env.FISH_VOICE_ID ? 'fish' : 'edge');
   if (provider === 'fish') return { provider, key: process.env.FISH_API_KEY, voice: v.voice || process.env.FISH_VOICE_ID || null, model: process.env.FISH_MODEL || 's2.1-pro' };
   if (provider === 'eleven') return { provider, key: process.env.ELEVEN_API_KEY, voice: v.voice || process.env.ELEVEN_VOICE_ID || null, model: process.env.ELEVEN_MODEL || 'eleven_multilingual_v2' };
@@ -522,7 +529,7 @@ async function handleReelJob(req, res) {
         : reel.kind === 'mascote'
         ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
-      brand: { ...brandForVideo(c.brand), style: ['tech', 'creme'].includes(reel.style) ? reel.style : ['tech', 'creme'].includes(kvGet(`style:${c.id}`)) ? kvGet(`style:${c.id}`) : 'tech', look: reel.look || null },
+      brand: { ...brandForVideo(c.brand), style: reel.style === 'tech' || (reel.style !== 'creme' && kvGet(`style:${c.id}`) === 'tech') ? 'tech' : 'creme', look: null }, // motion: creme (aprovado) por padrão; tech só se pedido; sem paleta aleatória
       clientId: c.id,
       brandId: c.brand,
       tts: voiceFor(c),
@@ -660,6 +667,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       await ctx.reply('🎙️ Clonando a voz no Fish Audio...');
       const id = await cloneVoice(bot, file.file_id, `${c.name} ${new Date().toISOString().slice(0, 10)}`);
       kvSet(`voice:${c.id}`, { provider: 'fish', voice: id });
+      kvSet('voice:default', { provider: 'fish', voice: id }); // vira a voz padrão de todos os clientes
       await ctx.reply(`✅ Voz clonada e ativada para ${c.name} (id ${id}).\nTeste com /vozes ou peça um /reel.`);
     } catch (e) { await ctx.reply(`❌ Não consegui clonar: ${e.message}`); }
   };

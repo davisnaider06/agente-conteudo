@@ -83,7 +83,7 @@ try {
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
   // mascote enviado pelo cliente (video/assets/mascots/<cliente>.png + .json com a descrição)
-  const mId = [job.clientId, job.brandId].find((x) => x && fs.existsSync(path.join(ROOT, 'assets', 'mascots', `${x}.png`)));
+  const mId = [job.clientId, job.brandId, 'opus'].find((x) => x && fs.existsSync(path.join(ROOT, 'assets', 'mascots', `${x}.png`)));
   const mFile = path.join(ROOT, 'assets', 'mascots', `${mId || ''}.png`);
   if (mId) {
     fs.copyFileSync(mFile, path.join(PUB, 'mascot.png'));
