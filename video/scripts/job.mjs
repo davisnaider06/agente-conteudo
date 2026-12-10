@@ -85,7 +85,19 @@ try {
 
   let imgWarns = [];
   if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
-  const inputProps = { script: job.script, brand: job.brand, audio };
+  // trilha: faixa própria em video/music/ (se houver) ou gerada por código; nunca derruba o render
+  let music = null;
+  if (job.music !== false && !process.env.NO_MUSIC) {
+    try {
+      const total = audio.reduce((a, x) => a + x.duration, 0);
+      const mdir = path.join(ROOT, 'music');
+      const own = fs.existsSync(mdir) ? fs.readdirSync(mdir).filter((f) => /\.(mp3|wav)$/i.test(f)) : [];
+      const seed = [...(job.script.title || 'reel')].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % 100000;
+      if (own.length) { const f = own[seed % own.length]; fs.copyFileSync(path.join(mdir, f), path.join(PUB, 'music' + path.extname(f))); music = 'music' + path.extname(f); }
+      else { execFileSync('python3', [path.join(ROOT, 'scripts', 'music.py'), String(total), path.join(PUB, 'music.wav'), String(seed)], { stdio: 'inherit' }); music = 'music.wav'; }
+    } catch (e) { console.error('musica falhou', e.message); }
+  }
+  const inputProps = { script: job.script, brand: job.brand, audio, music };
   console.log('bundling...');
   const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
   const browserExecutable = process.env.BROWSER_EXECUTABLE || null;

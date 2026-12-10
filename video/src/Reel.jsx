@@ -419,14 +419,24 @@ const VISUALS = { hook: Hook, list: List, steps: (p) => <List {...p} numbered />
 function Scene({ s, a, brand, idx, total, dur, startFrame, totalFrames }) {
   const frame = useCurrentFrame();
   const V = VISUALS[s.visual] || Hook;
+  const { fps } = useVideoConfig();
   const inK = interpolate(frame, [0, 10], [0, 1], { ...clamp, easing: ease });
-  const zoom = 0.94 + inK * 0.06 + (frame / dur) * 0.025; // entra e vai aproximando devagar (câmera)
+  // ritmo: "soco" de zoom nas palavras-chave (destaque, números) e reenquadramento no meio de cenas longas
+  const hi = (s.highlight || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const norm = (w) => w.toLowerCase().replace(/[.,!?;:"]/g, '');
+  const keys = a.words.filter((w) => /\d/.test(w.text) || hi.includes(norm(w.text)) || /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{3,}$/.test(w.text.replace(/[.,!?]/g, ''))).map((w) => Math.round(w.start * fps));
+  const punch = keys.reduce((acc, kf) => acc + (frame >= kf && frame < kf + 12 ? Math.sin(((frame - kf) / 12) * Math.PI) * 0.035 : 0), 0);
+  const mid = dur > 150 ? Math.round(dur * 0.5) : null;
+  const re = mid ? interpolate(frame, [mid, mid + 10], [0, 1], { ...clamp, easing: ease }) : 0;
+  const zoom = 0.94 + inK * 0.06 + (frame / dur) * 0.025 + punch + re * 0.035; // entra e vai aproximando devagar (câmera)
+  const shiftY = re * -14;
   return (
     <AbsoluteFill>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
       {idx > 0 ? <Sfx at={0} name="whoosh" volume={0.3} /> : null}
+      {mid ? <Sfx at={mid} name="pop" volume={0.18} /> : null}
       {s.img ? <SceneImage src={s.img} c={brand.colors} dur={dur} idx={idx} visual={s.visual} /> : null}
-      <AbsoluteFill style={{ opacity: inK, transform: `scale(${zoom})`, filter: `blur(${(1 - inK) * 8}px)` }}>
+      <AbsoluteFill style={{ opacity: inK, transform: `translateY(${shiftY}px) scale(${zoom})`, filter: `blur(${(1 - inK) * 8}px)` }}>
         <V s={{ ...s, items: s.items || [] }} brand={brand} dur={dur} />
       </AbsoluteFill>
       <Top brand={brand} idx={idx} total={total} progress={(startFrame + frame) / totalFrames} />
@@ -468,7 +478,23 @@ function MascotLayer({ script, audio, starts, durs, brand }) {
   );
 }
 
-export function Reel({ script, brand: rawBrand, audio }) {
+// trilha baixa por baixo da voz: abaixa quando tem fala, sobe um pouco nas pausas
+function Music({ src, audio, starts, fps }) {
+  const vol = (f) => {
+    let i = starts.findIndex((st, k) => f >= st && (k === starts.length - 1 || f < starts[k + 1]));
+    if (i < 0) i = 0;
+    const t = (f - starts[i]) / fps;
+    let dist = 9;
+    for (const w of audio[i].words) {
+      if (t >= w.start && t <= w.end) { dist = 0; break; }
+      dist = Math.min(dist, Math.abs(t - w.start), Math.abs(t - w.end));
+    }
+    return 0.09 + 0.09 * Math.min(1, Math.max(0, (dist - 0.12) / 0.35));
+  };
+  return <Audio src={staticFile(src)} volume={vol} />;
+}
+
+export function Reel({ script, brand: rawBrand, audio, music }) {
   STYLE = rawBrand.style === 'creme' ? 'creme' : 'tech';
   const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: rawBrand.colors.accent === '#00C2FF' ? '#FF6A1A' : rawBrand.colors.accent } } : rawBrand;
   useFonts(brand.fonts);
@@ -479,6 +505,7 @@ export function Reel({ script, brand: rawBrand, audio }) {
   return (
     <AbsoluteFill style={{ fontFamily: brand.fonts.body, overflow: 'hidden' }}>
       <Background c={brand.colors} />
+      {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
       {script.scenes.map((s, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
           <Scene s={s} a={audio[i]} brand={brand} idx={i} total={script.scenes.length} dur={durs[i]} startFrame={starts[i]} totalFrames={total} />
