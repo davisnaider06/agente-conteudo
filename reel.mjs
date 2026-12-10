@@ -338,7 +338,7 @@ CAMPOS DE CADA CENA:
   cue: UMA palavra exata da narração da cena em que o elemento deve aparecer (ex.: o número ou o nome falado); "" para aparecer no começo.
   Use overlay em 3 a 5 cenas no máximo (só onde um número, uma tela ou uma lista ajuda a entender), as outras com "nenhum": a cena 3D é a estrela, tela poluída de caixinhas deixa o vídeo amador. O último é sempre cta.
 
-MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
+MASCOTE (mascot): o boneco é FIXO (um bonequinho laranja de blocos impresso em 3D, olhinhos pretos, bracinhos e quatro perninhas quadradas); nos image_prompt chame só de "the mascot" e não descreva a aparência.
 {{MASCOT}}
 set EM INGLÊS (20 a 35 palavras): UM cenário 3D de brinquedo para o vídeo inteiro (como um set de filmagem), com luz e cores marcantes. Ex. oficina: "cozy toy workshop with pegboard full of tools, warm desk lamps, colorful paint cans on shelves, wooden floor, purple night window". Ex. arcade: "retro arcade room with glowing numbered tiles on the walls, neon cyan and magenta trim, dark teal panels, grid floor".
 look: "oficina" (luz quente, etiqueta branca, legenda uma palavra por vez) ou "arcade" (neon, etiqueta de papel com fita, legenda em recortes de revista). Use "oficina" (o que o cliente aprovou); "arcade" só para ranking de ferramentas. O set é um CANTO aconchegante e próximo (bancada, parede com prateleiras, mesa), não um estúdio grande.
@@ -350,7 +350,7 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
   const facts = previous ? (previous.facts || '') : await researchFacts(api, brandJson, theme);
-  const guide = MASCOT_GUIDE.replace('{{COPY}}', COPY).replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Crie o mascote agora (ele será fixo nos próximos vídeos).');
+  const guide = MASCOT_GUIDE.replace('{{COPY}}', COPY).replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Em "mascot" escreva apenas: orange blocky 3D-printed toy mascot.');
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(MascotReel) },
     messages: [{ role: 'user', content:

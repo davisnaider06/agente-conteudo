@@ -616,7 +616,7 @@ export function Reel({ script, brand: rawBrand, audio, music }) {
   const look = rawBrand.look;
   BG = STYLE !== 'creme' && look?.background ? look.background : 'pontos';
   const pal = STYLE !== 'creme' && look && PALETTES[look.palette];
-  const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: rawBrand.colors.accent === '#00C2FF' ? '#FF6A1A' : rawBrand.colors.accent } }
+  const brand = STYLE === 'creme' ? { ...rawBrand, colors: { ...rawBrand.colors, ...CREME, accent: '#FF6A1A' } } // creme aprovado: laranja fixo para todos os clientes
     : pal ? { ...rawBrand, colors: { bg: pal[0], surface: pal[1], muted: pal[2], light: pal[3], accent: pal[4] }, fonts: { ...rawBrand.fonts, display: look.font || rawBrand.fonts.display }, mascot: look.mascot === false ? false : rawBrand.mascot }
     : rawBrand;
   useFonts(brand.fonts);

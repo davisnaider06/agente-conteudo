@@ -203,7 +203,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 }
 
 // ---------- tipo "mascote 3D" ----------
-const CLAY = 'Cute 3D toy animation render (soft clay / vinyl toy look), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
+const CLAY = 'Cute 3D toy animation render (matte 3D-printed plastic toy look, crisp blocky edges), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
 // trava de identidade: o boneco não pode virar bicho nem ganhar partes novas
 const LOCK = 'Exactly ONE mascot in the image, never duplicated. It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth unless smiling simply; do not add, remove or change body parts; same size proportions as the reference.';
 const NEG = 'two mascots, duplicate character, dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
@@ -225,11 +225,13 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
+  // fotos do boneco 3D de verdade (pasta de referência): usa direto, sem gerar nem converter
+  if (script.mascotRefs?.length) { script.mascotRef = script.mascotRefs[0]; }
   const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
   let refUrl = ref.images?.[0]?.url; let origRef = null;
   if (!refUrl) throw new Error('não gerou o mascote');
   // mestre 3D: transforma o mascote (às vezes um desenho chapado) num boneco 3D UMA vez; todas as cenas partem dele (mesmo boneco do início ao fim)
-  if (script.mascotRef) {
+  if (script.mascotRef && !script.mascotRefs?.length) {
     try {
       const m = await falRun(editModel, key, { prompt: `${CLAY}. Turn this exact character into a 3D toy figure: keep EXACTLY the same silhouette, proportions, colors, eyes and number of arms and legs (${script.mascot}). Full body, front three-quarter view, centered, standing, plain soft neutral background.`, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
       if (m.images?.[0]?.url) { origRef = refUrl; refUrl = m.images[0].url; await download(refUrl, path.join(dir, 'master.jpg')).catch(() => {}); }
@@ -240,7 +242,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is EXACTLY the 3D character from the reference images (identical shape, colors, eyes, arms and legs: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
     const file = path.join(dir, `s${i}.jpg`);
     for (let t = 0; t < 2; t++) {
-      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: origRef ? [refUrl, origRef] : [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: script.mascotRefs?.length ? script.mascotRefs : origRef ? [refUrl, origRef] : [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
       const url = r.images?.[0]?.url;
       if (!url) throw new Error('sem imagem');
       await download(url, file);

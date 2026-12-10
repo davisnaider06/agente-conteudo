@@ -100,6 +100,25 @@ try {
     }
   }
   const mascot = job.script.kind === 'mascote';
+  // estilo Mascote 3D: o boneco é SEMPRE o das fotos de referência (assets/mascots/3d/<cliente|marca|default>/), já em 3D
+  if (mascot) {
+    const base = path.join(ROOT, 'assets', 'mascots', '3d');
+    const d3 = [job.clientId, job.brandId, 'default'].map((x) => x && path.join(base, x)).find((x) => x && fs.existsSync(x));
+    if (d3) {
+      const imgs = fs.readdirSync(d3).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort();
+      // fotos em pé (9:16, boneco centralizado num fundo neutro): o edit segue o formato da 1ª imagem
+      job.script.mascotRefs = imgs.map((f, k) => {
+        const src = path.join(d3, f), out = path.join(PUB, `mascot3d-${k}.jpg`);
+        try {
+          execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-vf', 'scale=600:-2,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0xEDE6DA', '-q:v', '3', out]);
+          return `data:image/jpeg;base64,${fs.readFileSync(out).toString('base64')}`;
+        } catch { return `data:image/${/png$/i.test(f) ? 'png' : 'jpeg'};base64,${fs.readFileSync(src).toString('base64')}`; }
+      });
+      const meta = path.join(d3, 'mascot.json');
+      if (fs.existsSync(meta)) job.script.mascot = JSON.parse(fs.readFileSync(meta, 'utf8')).description;
+      console.log(`mascote 3D: ${imgs.length} fotos de referência (${path.basename(d3)})`);
+    }
+  }
   if (mascot) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.narration); }); // 4 s quase sempre
   const story = job.script.kind === 'historia';
   const veo = story && /veo/.test(job.images?.storyVideo || 'veo');
