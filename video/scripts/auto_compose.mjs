@@ -182,6 +182,8 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
       continue;
     }
     fs.writeFileSync(GEN, code);
+    fs.mkdirSync(path.join(ROOT, 'out'), { recursive: true });
+    fs.copyFileSync(GEN, path.join(ROOT, 'out', 'auto-Gen.jsx')); // cópia para revisão (fica mesmo se cair no molde)
     try { sheet = await stills(); lastErr = null; } catch (e) {
       lastErr = String(e.message || e).split('\n').slice(0, 12).join('\n').slice(0, 1500);
       log(`sob medida: erro ao renderizar: ${lastErr.split('\n')[0]}`);
