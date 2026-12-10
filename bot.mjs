@@ -533,7 +533,7 @@ async function handleReelJob(req, res) {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       script: reel.kind === 'historia'
-        ? { kind: 'historia', title: reel.title, characters: reel.characters, shots: reel.shots, minSeconds: reel.short ? 0 : 60 }
+        ? { kind: 'historia', molde: reel.molde || '', title: reel.title, characters: reel.characters, shots: reel.shots, minSeconds: 0 }
         : reel.kind === 'mascote'
         ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },

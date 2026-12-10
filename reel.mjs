@@ -190,18 +190,24 @@ const Character = z.object({
   name: z.string(),
   look: z.string(),
   voice: z.enum(['homem_jovem', 'homem_adulto', 'homem_idoso', 'mulher_jovem', 'mulher_adulta', 'mulher_idosa', 'crianca']),
+  voice_en: z.string(),
 });
 const Shot = z.object({
+  type: z.enum(['fala', 'reacao', 'detalhe', 'cartela']),
   speaker: z.string(),
   line: z.string(),
   characters: z.array(z.string()),
   image_prompt: z.string(),
   animate: z.boolean(),
   motion: z.string(),
+  light: z.enum(['normal', 'quente', 'frio', 'vermelho', 'verde']),
+  on_screen: z.string(),
 });
 const Story = z.object({
+  molde: z.enum(['volta_por_cima', 'gentileza_volta', 'anos_depois']),
   logline: z.string(),
   arc: z.string(),
+  callback: z.string(),
   title: z.string(),
   characters: z.array(Character),
   shots: z.array(Shot),
@@ -209,67 +215,106 @@ const Story = z.object({
   hashtags: z.array(z.string()),
 });
 
-const STORY_GUIDE = `Você escreve roteiros de REELS de HISTÓRIA ANIMADA (estilo curta de animação 3D tipo Pixar), vídeo vertical de 60 a 80 segundos, em pt-BR.
-É UM VÍDEO DE ANIMAÇÃO DE VERDADE (todos os cortes animados por IA a partir de uma imagem), não slides.
-Formato que viraliza: mini-história com personagens, conflito emocional e virada no fim (ex.: jovem desacreditado pela família que dá a volta por cima; gentileza com um estranho que volta multiplicada; "anos depois..."). A mensagem final conecta com o posicionamento da marca, sem parecer anúncio.
+// Moldes copiados das referências (DfWYqKQNO43, DgAIpdDur7B, Deu0_T2BFZS): fala por fala, só trocando a situação pela marca.
+// Valem para TODOS os clientes. Ficha completa: Doc "Moldes das referências" (claude.ai/artifact/G8qfFXNfXHndQNhTCsghCA).
+const STORY_MOLDES = {
+  volta_por_cima: `MOLDE "VOLTA POR CIMA" (ref. 78 s, 28 cortes, 37 falas de ~5 palavras). Protagonista desacreditado por alguém próximo, um mentor ajuda, prova com número, quem duvidou se rende.
+ 1. Choque (0-2 s): protagonista descobre a perda. Ex. ref.: "E meu computador?" (mesa vazia)
+ 2. O culpado (2-5 s): "Eu vendi." / "Você fez o quê?" (pai com o dinheiro na mão; close do protagonista)
+ 3. A FRASE DE QUEM DUVIDA (5-14 s): "Deixa esses gráficos. Isso não te dá futuro." / "Esse computador era tudo pra mim!" / "Um dia você me agradece." (closes alternados; quem duvida sai)
+ 4. Mentor por chamada de vídeo (14-27 s): "Por que essa cara?" / protagonista repete a frase de quem duvida / "E você acredita?" / "Então abre a porta." (protagonista no chão com o celular; mentor na tela do celular)
+ 5. A ajuda chega (27-36 s): entrega, reação de euforia, a ferramenta montada.
+ 6. Ponto mais baixo (36-50 s): primeira tentativa dá errado, NÚMERO NEGATIVO na tela, luz vermelha, "E se eu perder tudo?" / "Confia em mim."
+ 7. Virada (50-56 s): NÚMERO POSITIVO grande na tela, luz verde, grito de vitória, "Eu disse!"
+ 8. Quem duvidou volta (56-68 s): "Que gritos são esses?" / o protagonista DEVOLVE A FRASE ("com esses gráficos que não tinham futuro") / quem duvidou pede para aprender, olhos brilhando.
+ 9. CTA do personagem (68-78 s): o mentor de corpo inteiro aponta para a câmera e oferece o produto da marca ("Quer um vídeo assim pra contar a sua história? Comenta VÍDEO que a gente faz").`,
+  gentileza_volta: `MOLDE "GENTILEZA VOLTA" (ref. 25 s, 14 cortes, 12 falas de ~5 palavras). Alguém abre mão do que conquistou para ajudar um estranho; o estranho era a pessoa certa.
+ 1. Conquista (0-2 s): "Consegui!" (protagonista com o último item na mão)
+ 2. Esbarrão (2-4 s): "Senhor, me desculpa!" (o item cai)
+ 3. A dor do estranho (4-10 s): "Esgotou antes de eu entrar." / "Meu neto tá no hospital." / "Ele espera isso há anos." (close chorando; detalhe do objeto)
+ 4. Dilema (10-13 s): o protagonista olha o celular (mensagem que mostra o quanto ele queria aquilo) e hesita, sem fala.
+ 5. Gesto (13-15 s): "Fica pra ele." / "Deus te abençoe, filho."
+ 6. Revelação (15-20 s): alguém importante aparece: "Aquele era o meu pai." / "E o neto no hospital é o meu filho."
+ 7. Recompensa (20-25 s): "Gente como você é rara." / "Quer conhecer ele?" / fala final emocionante de quem foi ajudado.`,
+  anos_depois: `MOLDE "ANOS DEPOIS" (ref. 69 s, 36 cortes). Os amigos zoam o protagonista que fica trabalhando; anos depois ele volta por cima e devolve a frase.
+ 1. Convite (0-5 s): "Bora que hoje tem festa." / "Hoje não dá, tenho que terminar uma coisa."
+ 2. A FRASE DE QUEM DUVIDA (5-25 s): cada amigo em close zoando ("Vai vender o quê, pastel?" / "Isso não é futuro." / "Depois não chora, empresário."), um mostra no celular o que ele está perdendo; saem rindo.
+ 3. Esforço sem fala (25-41 s): protagonista sozinho de madrugada, cansaço, insiste, clica em publicar, detalhe das notificações de venda/resultado, sorriso. 5 a 6 cortes curtos SEM fala.
+ 4. Cartela "ANOS DEPOIS" (41-44 s): tela preta (type "cartela", on_screen "ANOS DEPOIS").
+ 5. Inversão (44-57 s): os amigos sem dinheiro ("Dá pra rachar em três?"), o protagonista chega por cima, alguém pede ajuda, e ele DEVOLVE A FRASE ("Isso aí não é futuro não, mano.").
+ 6. Fecho: ele sorri de óculos escuros; a marca entra no CTA da legenda.`,
+};
 
-É UMA HISTÓRIA DE VERDADE, CONTÍNUA (o erro mais grave é virar lista ou aula):
-- logline (antes de tudo): 1 frase "QUEM quer O QUÊ, mas O QUE IMPEDE; no fim, O QUE MUDA".
-- arc: a sequência de causa e efeito em 1 parágrafo: cada cena acontece POR CAUSA da anterior ("então...", "mas...", "por isso..."). Nunca "e depois, outra coisa".
-- UM protagonista do começo ao fim, com um objetivo concreto. Os outros personagens existem para atrapalhar ou ajudar ESSE objetivo.
-- Os personagens FALAM ENTRE SI dentro da cena (diálogo), nunca para a câmera explicando. PROIBIDO: dicas numeradas, "primeiro/segundo/terceiro", "passo 1, 2, 3", "um/dois/três/quatro", lista de benefícios, falas de palestra ou de propaganda.
-- Se o TEMA pedido for uma dica, lista ou tutorial, transforme em UMA situação vivida pelo protagonista (ele erra, sofre a consequência, descobre a saída e colhe o resultado). A lição aparece na ação, não em explicação.
-- Continuidade: o mesmo lugar ou uma progressão lógica de lugares; objetos e roupas que aparecem continuam iguais; o tempo anda para frente ("no dia seguinte", "meses depois" só pela narração).
-- Quem não leu o roteiro e assistir só as cenas em ordem tem que entender a história.
+const STORY_GUIDE = `Você escreve roteiros de REELS de HISTÓRIA ANIMADA no estilo curta da Pixar, vídeo vertical em pt-BR.
+Você NÃO inventa estrutura: copia o MOLDE abaixo beat por beat (mesma ordem, mesmo ritmo, mesmo tipo de fala, mesmos tipos de plano), trocando só a situação, os personagens, os objetos e o CTA para o universo da marca.
 
-PERSONAGENS: 1 a 3. name curto. look EM INGLÊS, bem específico e fixo (idade, cabelo, rosto, roupa, um detalhe marcante), pois será repetido em todas as cenas para manter o personagem igual. voice: o tipo de voz.
+{{MOLDE}}
 
-CENAS (shots): CADA CENA VIRA UM CLIPE DE VÍDEO ANIMADO COM SOM (4 a 8 segundos), gerado por IA a partir de uma imagem. O personagem FALA a line dentro do clipe, com a boca sincronizada, e o clipe tem som ambiente. Pense como diretor de animação.
-- QUANTIDADE: {{SHOTS}}
-- speaker: o name do personagem que fala a line no clipe, ou "narrador" para narração em off (use pouco: no máximo 1 ou 2 cenas, ex.: "Anos depois...").
-- line: a fala, natural, coloquial, em português do Brasil, de 8 a 18 palavras (o clipe dura no máximo 8 segundos). Pode ter gíria leve. Sem emoji.
-- characters: names dos personagens que aparecem na imagem (quem fala tem que aparecer, de preferência de frente para a câmera).
-- image_prompt EM INGLÊS (25 a 50 palavras): o PRIMEIRO QUADRO do clipe: enquadramento (close-up, medium shot, over the shoulder, wide shot), pose, a EMOÇÃO EXATA do rosto nesse momento (furious, crying, shocked jaw drop, smug smirk, terrified, laughing) diferente em cada cena, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente). Quem fala aparece com o rosto visível. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
-- animate: true em TODAS as cenas.
-- motion EM INGLÊS (15 a 30 palavras): a atuação (como a expressão MUDA durante o clipe, ex.: "his smile fades into shock") e a câmera durante o clipe (ex.: "he slams the table and leans forward angrily, camera slowly pushes in"). UMA ação principal por clipe, com antecipação antes do gesto forte. Varie a câmera entre cenas (push in lento, rack focus, low angle, over the shoulder); câmera nunca parada. Não repita a fala aqui.
-1ª cena: gancho forte que prende em 2 segundos (fala ou ação impactante). Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
+REGRAS DAS REFERÊNCIAS (iguais nos 3 vídeos virais):
+- NENHUM narrador. É 100% diálogo entre os personagens, que falam ENTRE SI, nunca para a câmera (só o CTA final pode olhar para a câmera).
+- Falas CURTAS: 2 a 8 palavras (média 5). Uma ideia por fala. Coloquial do Brasil. Nunca discurso, nunca lista, nunca "primeiro/segundo".
+- Um corte a cada 2 a 3 segundos. Cada fala é um corte em close de QUEM FALA. Entre falas fortes entra um corte de REAÇÃO (o rosto de quem ouve, sem fala) ou de DETALHE (o objeto, a tela, o dinheiro, o celular).
+- callback: a frase de quem duvida (ou a frase-chave) aparece no começo e VOLTA no fim virada contra quem disse. Escreva essa frase em "callback" e use-a 2 vezes nas falas.
+- Números e textos que aparecem numa tela (views, saldo, notificação) vão em on_screen (ex.: "-1.800", "+400 mil views", "Pedido #312") e NÃO no image_prompt. A tela na imagem fica sem texto legível.
+- Luz conta a emoção: light "vermelho" no ponto mais baixo, "verde" na virada, "frio" na tristeza, "quente" no aconchego.
+- Mentor ou amigo distante aparece numa chamada de vídeo (o rosto dentro da tela do celular, celular apoiado ou na mão do protagonista).
+- Quem não leu o roteiro e assistir só as cenas tem que entender a história.
+
+PERSONAGENS: 2 a 4. name curto (nome brasileiro). look EM INGLÊS, bem específico e fixo (idade, pele, cabelo, rosto, roupa, um detalhe marcante). voice: tipo de voz. voice_en EM INGLÊS: a mesma descrição de voz que vai em todos os clipes (ex.: "deep raspy voice of a 60-year-old Brazilian man, slow and stern").
+
+CENAS (shots): {{SHOTS}}
+- type: "fala" (alguém fala), "reacao" (rosto reagindo, sem fala), "detalhe" (objeto/tela/mão, sem fala) ou "cartela" (tela preta com texto, ex.: "ANOS DEPOIS").
+- speaker e line: em "fala", o name de quem fala e a fala (2 a 8 palavras). Nos outros tipos, speaker "" e line "".
+- characters: names que aparecem na imagem (quem fala aparece de frente, rosto visível).
+- image_prompt EM INGLÊS (20 a 45 palavras): o PRIMEIRO QUADRO: enquadramento (extreme close-up, close-up, medium shot, over the shoulder, wide shot, insert shot of...), pose, EMOÇÃO EXATA do rosto (shocked jaw drop, furious frown, teary eyes, smug smirk, eyes sparkling), cenário e luz. NÃO descreva a aparência dos personagens (é adicionada automaticamente). Sem texto escrito, sem marcas reais. Em "cartela": "".
+- animate: true (false só em "cartela").
+- motion EM INGLÊS (10 a 25 palavras): a atuação durante o clipe e a câmera (push in, handheld, rack focus, low angle). Uma ação.
+- light e on_screen conforme as regras ("" quando não tem texto).
+- Última cena: o CTA do molde, adaptado ao produto da marca (ex.: produtora de vídeo: "Quer um vídeo assim pra contar a sua história? Comenta VÍDEO que a gente faz."). A palavra do comentário em MAIÚSCULAS.
 
 LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
 
-export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, short = false }) {
-  const guide = STORY_GUIDE.replace('{{SHOTS}}', short
-    ? 'VERSÃO CURTA DE TESTE: exatamente 3 cenas (vídeo de 15 a 20 segundos), mini-história completa com gancho, conflito e virada.'
-    : '10 a 12 cenas (vídeo de 60 a 80 segundos, NUNCA menos de 60). História com começo, meio e fim de verdade: apresentação do personagem e do problema (2 cenas), o conflito crescendo (3 a 4 cenas), o ponto mais baixo (1 a 2 cenas), a virada (2 cenas) e o desfecho com a lição (1 a 2 cenas). A maioria das falas com 12 a 18 palavras (clipes de 6 a 8 segundos).');
+// duração estimada de cada corte (mesma regra do render: o clipe é cortado no fim da fala)
+export function storyShotSecs(sh) {
+  if (sh.type === 'cartela') return 2.4;
+  const n = (sh.line || '').split(/\s+/).filter(Boolean).length;
+  return n ? Math.max(1.8, n / 2.8 + 0.8) : 2;
+}
+const storySecs = (x) => Math.round(x.shots.reduce((a, sh) => a + storyShotSecs(sh), 0));
+const STORY_MIN = { volta_por_cima: 60, anos_depois: 60, gentileza_volta: 25 };
+
+export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, short = false, molde = '' }) {
+  const moldes = molde && STORY_MOLDES[molde] ? STORY_MOLDES[molde]
+    : `ESCOLHA o molde que melhor conta o tema (campo molde) e siga SÓ ele:\n\n${Object.values(STORY_MOLDES).join('\n\n')}`;
+  const guide = STORY_GUIDE.replace('{{MOLDE}}', moldes).replace('{{SHOTS}}', short
+    ? 'VERSÃO CURTA DE TESTE: 6 cortes (15 a 20 s) com os beats principais do molde.'
+    : 'volta_por_cima e anos_depois: 24 a 30 cortes (60 a 75 s, NUNCA menos de 60). gentileza_volta: 12 a 16 cortes (25 a 35 s). Conte: cada fala dura (palavras / 2,8 + 0,8) s, reação e detalhe 2 s, cartela 2,4 s.');
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
-  const msg = await api.parse({
-    model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Story) },
-    messages: [{ role: 'user', content:
-      `${guide}\n\nMARCA:\n${brandJson}\n\n` +
-      (previous
-        ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, characters: previous.characters, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UMA história forte que conecte com o público da marca.') }],
-  });
-  check(msg, 'roteiro da história');
-  if (!msg.parsed_output) throw new Error('roteiro da história: saída não validou no schema');
-  let r = msg.parsed_output;
-  // duração mínima de verdade (60 s): mede pelo tamanho das falas (mesma conta do render) e, se faltar, pede para alongar a HISTÓRIA
-  // (antes o render esticava os clipes para 8 s e o Veo enchia o silêncio: fala fora de sincronia)
-  const secs = (x) => x.shots.slice(0, short ? 4 : 13).reduce((a, sh) => { const n = sh.line.split(/\s+/).filter(Boolean).length / 2.6 + 1.4; return a + (n <= 4 ? 4 : n <= 6 ? 6 : 8); }, 0);
-  if (!short && secs(r) < 60) {
-    const m2 = await api.parse({
-      model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Story) },
-      messages: [{ role: 'user', content: `${guide}\n\nMARCA:\n${brandJson}\n\nROTEIRO ATUAL:\n${JSON.stringify(r)}\n\nEle dá só ${secs(r)} segundos e o mínimo é 60. Reescreva a MESMA história mais longa: mais cenas (até 12) e falas de 14 a 18 palavras, aprofundando o conflito e a virada, sem enrolar e sem virar lista.` }],
-    });
-    check(m2, 'roteiro da história (alongar)');
-    if (m2.parsed_output && secs(m2.parsed_output) > secs(r)) r = m2.parsed_output;
+  const ask = async (content) => {
+    const m = await api.parse({ model: MODEL, max_tokens: 20000, output_config: { effort: 'high', format: zodOutputFormat(Story) }, messages: [{ role: 'user', content }] });
+    check(m, 'roteiro da história');
+    if (!m.parsed_output) throw new Error('roteiro da história: saída não validou no schema');
+    return m.parsed_output;
+  };
+  let r = await ask(`${guide}\n\nMARCA:\n${brandJson}\n\n` +
+    (previous
+      ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ molde: previous.molde, title: previous.title, characters: previous.characters, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
+      : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UMA história forte que conecte com o público da marca.'));
+  // duração mínima do molde: se faltar, pede a MESMA história com mais cortes (nunca esticar clipe: o Veo enche o silêncio e a fala sai fora de sincronia)
+  const min = short ? 0 : STORY_MIN[r.molde] || 60;
+  if (min && storySecs(r) < min) {
+    try {
+      const r2 = await ask(`${guide}\n\nMARCA:\n${brandJson}\n\nROTEIRO ATUAL:\n${JSON.stringify(r)}\n\nEle dá só ${storySecs(r)} segundos e o mínimo deste molde é ${min}. Reescreva a MESMA história com mais cortes do molde (mais trocas de fala curta, reações e detalhes), sem alongar as falas além de 8 palavras e sem enrolar.`);
+      if (storySecs(r2) > storySecs(r)) r = r2;
+    } catch (e) { console.error('alongar história:', e.message); }
   }
-  // custo: no máximo 6 clipes no teste curto e 14 no completo
-  const cap = short ? 4 : 13;
-  r.shots = r.shots.slice(0, cap); r.shots.forEach((sh) => { sh.animate = true; });
+  const cap = short ? 8 : 32; // custo: ~US$ 0,20 por corte no Veo lite
+  r.shots = r.shots.slice(0, cap);
+  r.shots.forEach((sh) => { sh.animate = sh.type !== 'cartela'; if (sh.type !== 'fala') { sh.speaker = ''; sh.line = ''; } });
   const id = `${brand}-hist-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, kind: 'historia', short, scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, kind: 'historia', short, scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, seconds: storySecs(r), costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 // ---------- tipo "mascote 3D": mascote de massinha da marca + narração + título no topo + widgets ----------
@@ -376,10 +421,11 @@ function mascotText(r) {
 }
 
 function storyText(r) {
-  const nw = r.shots.reduce((k, s) => k + s.line.split(/\s+/).length, 0);
   const cast = r.characters.map((c) => `${c.name} (${c.voice.replace('_', ' ')})`).join(', ');
-  const lines = r.shots.map((s, i) => `${i + 1}. ${s.animate ? '🎞 ' : ''}${s.speaker === 'narrador' ? 'Narrador' : s.speaker}: ${s.line}`);
-  return `🎬 História animada: ${r.title}\n(~${Math.round(nw / 2.7)}s, ${r.shots.length} cortes animados, custo ~US$ ${(r.shots.length * 0.38 + 0.1).toFixed(2)})\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+  const tag = { reacao: '(reação)', detalhe: '(detalhe)', cartela: '(cartela)' };
+  const lines = r.shots.map((s, i) => `${i + 1}. ${s.type === 'fala' || !s.type ? `${s.speaker}: ${s.line}` : `${tag[s.type] || ''} ${s.on_screen || s.image_prompt.split(',')[0]}`}${s.type === 'fala' && s.on_screen ? ` [tela: ${s.on_screen}]` : ''}`);
+  const clips = r.shots.filter((s) => s.animate).length;
+  return `🎬 História animada: ${r.title}\nMolde: ${r.molde || '-'} | ~${r.seconds || '?'}s, ${r.shots.length} cortes, custo ~US$ ${(clips * 0.2 + 0.1 * r.shots.length).toFixed(2)}\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
 }
 
 const VIS = { hook: 'abertura', stat: 'número', chat: 'chat', list: 'checklist', steps: 'passo a passo', compare: 'antes x depois', cta: 'chamada final' };

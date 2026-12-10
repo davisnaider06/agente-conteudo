@@ -131,12 +131,14 @@ try {
     : veo ? { ...job, script: { scenes: narrIdx.map((i) => ({ narration: job.script.shots[i].line, tail: 0.3 })) } }
     : { ...job, script: { scenes: storyTtsScenes(job.script) } };
   if (veo) {
-    job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.line); }); // ajustado depois para o narrador
-    // história com duração mínima (padrão 60 s): alonga os clipes mais curtos (4 -> 6 -> 8 s) até chegar lá
+    // clipe pedido ao Veo: 4 s (6 s só em fala longa). O que aparece na tela é cortado depois no fim da fala real
+    // (cortes de 2-3 s como nas referências). Cartela não tem clipe.
+    job.script.shots.forEach((sh) => { if (sh.type === 'cartela') { sh.animate = false; sh.dur = 0; } else sh.dur = clipSeconds(sh.line || ''); });
+    // roteiro antigo com minSeconds: alonga clipes (comportamento anterior); os moldes novos mandam minSeconds 0
     const min = job.script.minSeconds || 0;
     const total = () => job.script.shots.reduce((a, sh) => a + sh.dur, 0);
-    for (const step of [6, 8]) for (const sh of job.script.shots) if (total() < min && sh.dur < step) sh.dur = step;
-    if (min) console.log(`história: ${job.script.shots.length} cortes, ${total()} s`);
+    for (const step of [6, 8]) for (const sh of job.script.shots) if (total() < min && sh.dur && sh.dur < step) sh.dur = step;
+    console.log(`história: ${job.script.shots.length} cortes${job.script.molde ? `, molde ${job.script.molde}` : ''}`);
   }
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
@@ -162,7 +164,12 @@ try {
     audio = job.script.shots.map((sh, i) => {
       const a = narr.get(i);
       if (a) return { ...a, duration: sh.dur, narr: true }; // clipe já foi pedido com sh.dur
-      return { audio: null, words: estimateWords(sh.line, sh.dur), duration: sh.dur };
+      if (sh.type === 'cartela') return { audio: null, words: [], duration: 2.4 };
+      if (!sh.line) { sh.from = 0.3; return { audio: null, words: [], duration: 2 }; } // reação/detalhe: 2 s
+      // estimativa (vale se o alinhamento falhar): fala começa ~0,3 s depois do início do clipe
+      sh.from = 0.3;
+      const est = estimateWords(sh.line, sh.dur).map((w) => ({ ...w, start: w.start - 0.2, end: w.end - 0.2 }));
+      return { audio: null, words: est, duration: Math.min(sh.dur - 0.3, Math.max(1.8, est[est.length - 1].end + 0.35)) };
     });
   }
 
@@ -170,7 +177,7 @@ try {
   if (story || mascot) imgWarns = await storyPrep;
   // história com Veo: a legenda segue a fala REAL do clipe (tempo medido no áudio), não uma estimativa
   if (veo && !process.env.FAKE_TTS) {
-    const idx = job.script.shots.map((sh, i) => (!isNarr(sh) && sh.clip ? i : -1)).filter((i) => i >= 0);
+    const idx = job.script.shots.map((sh, i) => (!isNarr(sh) && sh.line && sh.clip ? i : -1)).filter((i) => i >= 0);
     if (idx.length) {
       try {
         execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' });
@@ -182,9 +189,15 @@ try {
         idx.forEach((i, k) => {
           const w = al[k]?.words;
           if (!w?.length) return;
-          audio[i] = { ...audio[i], words: fitWords(job.script.shots[i].line, w, job.script.shots[i].dur) }; ok++;
+          const sh = job.script.shots[i];
+          const fw = fitWords(sh.line, w, sh.dur);
+          // corta o clipe na fala: começa 0,12 s antes da 1ª palavra e termina 0,3 s depois da última
+          const from = Math.max(0, fw[0].start - 0.12);
+          const end = Math.min(sh.dur, fw[fw.length - 1].end + 0.3);
+          sh.from = from;
+          audio[i] = { ...audio[i], words: fw.map((x) => ({ ...x, start: x.start - from, end: x.end - from })), duration: Math.max(1.6, end - from) }; ok++;
         });
-        console.log(`legenda sincronizada pela fala real em ${ok}/${idx.length} cortes`);
+        console.log(`legenda sincronizada pela fala real em ${ok}/${idx.length} cortes; vídeo ${audio.reduce((a, x) => a + x.duration, 0).toFixed(1)} s`);
       } catch (e) { console.error('alinhamento falhou (fica a estimativa):', e.message); }
     }
   }

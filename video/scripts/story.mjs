@@ -122,7 +122,7 @@ export function fitWords(line, heard, dur) {
   let t = t0;
   return ws.map((w, i) => { const st = t; t += ((t1 - t0) * len[i]) / tot; return { text: w, start: st, end: t }; });
 }
-const isNarr = (sh) => !sh.speaker || sh.speaker.toLowerCase() === 'narrador';
+const isNarr = (sh) => (sh.speaker || '').toLowerCase() === 'narrador' || (!sh.type && !sh.speaker); // moldes novos: reação/detalhe/cartela não são narração
 export { isNarr };
 
 /** Monta o job de narração: uma "cena" por corte, com a voz do personagem que fala. */
@@ -165,10 +165,13 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 
   // 2) uma imagem por corte
   const urls = await pool(script.shots, 6, async (sh, i) => {
+    if (sh.type === 'cartela') return 'cartela'; // tela preta com texto: feita no Remotion
     const names = (sh.characters || []).map((n) => n.toLowerCase()).filter((n) => looks[n]);
     const cast = names.map((n) => `${n}: ${looks[n]}`).join('; ');
     const withRefs = names.filter((n) => refs[n]);
-    const prompt = `${STYLE}. ${sh.image_prompt}. Strong, specific facial expression for this moment (not neutral)${cast ? `. Characters (keep the same identity, face shape, hair and clothes as in the reference images, but NOT the same expression or pose): ${cast}` : ''}`;
+    const LIGHT = { vermelho: 'dramatic red lighting from a screen washing over the face, tense mood', verde: 'bright green glow from a screen lighting the face, euphoric mood', frio: 'cold blue desaturated lighting, sad mood', quente: 'warm golden cozy lighting' };
+    const screens = /screen|phone|monitor|laptop|tv|notification|celular|tela/i.test(sh.image_prompt) ? ' Any screen shows only abstract shapes, charts or blurred UI, no readable text or numbers.' : '';
+    const prompt = `${STYLE}. ${sh.image_prompt}.${LIGHT[sh.light] ? ` ${LIGHT[sh.light]}.` : ''}${screens} Strong, specific facial expression for this moment (not neutral)${cast ? `. Characters (keep the same identity, face shape, hair and clothes as in the reference images, but NOT the same expression or pose): ${cast}` : ''}`;
     const r = withRefs.length
       ? await falRun(editModel, key, { prompt, image_urls: withRefs.map((n) => refs[n]), aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' })
       : await falRun(imgModel, key, { prompt, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
@@ -181,6 +184,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   if (fatal) throw fatal.error;
   // corte sem imagem reaproveita a anterior (melhor que tela vazia)
   urls.forEach((u, i) => {
+    if (u === 'cartela') return;
     if (typeof u === 'string') { script.shots[i].img = `story/s${i}.jpg`; return; }
     console.error(`corte ${i + 1}:`, u?.error?.message);
     const prev = script.shots.slice(0, i).reverse().find((s) => s.img);
@@ -189,18 +193,20 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   });
 
   // 3) clipes animados (todas as cenas; limite de custo em cfg.maxClips)
-  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' ? i : -1)).filter((i) => i >= 0).slice(0, cfg.maxClips || 14);
+  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' && urls[i] !== 'cartela' ? i : -1)).filter((i) => i >= 0).slice(0, cfg.maxClips || 14);
   await pool(anim, 7, async (i) => {
     const sh = script.shots[i];
     try {
       const veo = /veo/.test(vidModel);
       const who = (script.characters.find((c) => c.name.toLowerCase() === (sh.speaker || '').toLowerCase()));
-      const speech = isNarr(sh) ? 'No one speaks; only ambient sound effects of the scene.'
+      const talks = !isNarr(sh) && !!sh.line;
+      const speech = !talks ? 'No one speaks; only ambient sound effects of the scene.'
+        : who?.voice_en ? `${who.name} speaks in Brazilian Portuguese with the ${who.voice_en}, clear lip sync and emotion, starting right at the beginning of the clip: "${sh.line}". Only ${who.name} speaks.`
         : `${who ? `The ${who.voice.replace('_', ' ').replace('homem', 'man').replace('mulher', 'woman').replace('jovem', 'young').replace('adulto', 'adult').replace('adulta', 'adult').replace('idoso', 'old').replace('idosa', 'old').replace('crianca', 'child')} character ${who.name}` : 'The main character'} speaks in Brazilian Portuguese, with clear lip sync and emotion: "${sh.line}"`;
       const acting = 'Facial expressions change visibly during the clip to match the emotion of the line (eyebrows, eyes, mouth, cheeks), exaggerated Pixar-style acting, blinking, head and hand gestures. One main action per clip, with a small anticipation before the big gesture and follow-through after it. The camera is never fully static (slow ~4% push-in or a gentle rack focus).';
       const prompt = `${sh.motion || 'characters move naturally, camera slowly pushes in'}. ${acting} ${veo ? speech + ' Natural ambient sound effects. No background music, no subtitles, no text on screen.' : ''} Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`;
       const body = veo
-        ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 6}s`, generate_audio: true, resolution: '720p' }
+        ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: talks || !sh.type, resolution: '720p' }
         : { prompt, image_url: urls[i], duration: '5' };
       const r = await falRun(vidModel, key, body, 420000);
       const url = r.video?.url;

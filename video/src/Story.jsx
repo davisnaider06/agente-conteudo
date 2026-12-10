@@ -58,34 +58,63 @@ function Shot({ sh, a, dur, i, accent }) {
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
       <AbsoluteFill style={{ transform: `scale(${punch * tight * subPunch})`, transformOrigin: '50% 38%' }}>
         {sh.clip
-          ? <OffthreadVideo src={staticFile(sh.clip)} muted={!sh.dur} volume={a.narr ? 0.35 : 1} playbackRate={sh.dur ? 1 : Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ? <OffthreadVideo src={staticFile(sh.clip)} startFrom={Math.round((sh.from || 0) * fps)} muted={!sh.dur} volume={a.narr ? 0.35 : 1} playbackRate={sh.dur ? 1 : Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Still src={sh.img} dur={dur} i={i} /> : null}
       </AbsoluteFill>
       {/* vinheta para a legenda ler bem sobre qualquer imagem */}
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,0.45) 100%)' }} />
+      {TINT[sh.light] ? <AbsoluteFill style={{ background: TINT[sh.light], mixBlendMode: 'soft-light' }} /> : null}
+      {sh.on_screen ? <OnScreen text={sh.on_screen} light={sh.light} /> : null}
       <Word words={a.words} accent={accent} />
     </AbsoluteFill>
   );
 }
 
-// uma palavra por vez, branca com contorno preto; palavra forte em amarelo/cor da marca e maior
-function Word({ words, accent }) {
+const TINT = { vermelho: 'rgba(255,40,30,0.45)', verde: 'rgba(40,255,110,0.35)', frio: 'rgba(60,110,255,0.35)', quente: 'rgba(255,170,60,0.25)' };
+
+// número/texto que aparece numa tela (views, saldo): escrito pelo código, nunca pela IA (que erra letra)
+function OnScreen({ text, light }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const s = spring({ frame: frame - 3, fps, config: { damping: 12, mass: 0.6 } });
+  const color = light === 'vermelho' ? '#FF4B3E' : light === 'verde' ? '#3DFF8A' : '#fff';
+  return (
+    <div style={{ position: 'absolute', left: 40, right: 40, top: 430, display: 'flex', justifyContent: 'center' }}>
+      <span style={{ fontFamily: `"${CAP_FONT}"`, fontWeight: 900, fontSize: text.length > 12 ? 64 : 92, color, letterSpacing: -1,
+        textShadow: `0 0 28px ${color}88, 0 4px 0 rgba(0,0,0,0.6)`, WebkitTextStroke: '3px rgba(0,0,0,0.55)', paintOrder: 'stroke fill',
+        transform: `scale(${0.7 + s * 0.3})`, opacity: Math.min(1, s * 1.4), display: 'inline-block', textAlign: 'center' }}>{text}</span>
+    </div>
+  );
+}
+
+// cartela "ANOS DEPOIS": tela preta, texto branco condensado que surge devagar
+function Card({ text, dur }) {
+  const frame = useCurrentFrame();
+  const o = interpolate(frame, [4, 18, dur - 8, dur], [0, 1, 1, 0], clamp);
+  return (
+    <AbsoluteFill style={{ background: '#000', alignItems: 'center', justifyContent: 'center' }}>
+      <span style={{ fontFamily: '"Bebas Neue"', fontSize: 96, letterSpacing: 3, color: '#fff', opacity: o, transform: `scale(${0.96 + o * 0.04})` }}>{text || 'ANOS DEPOIS'}</span>
+    </AbsoluteFill>
+  );
+}
+
+// legenda das referências (H3): uma palavra por vez, branca, negrito, contorno preto, no terço de baixo.
+// Sem cor nem rotação; só a palavra do comentário do CTA (em MAIÚSCULAS no roteiro) aparece entre aspas e maior, como no H1.
+function Word({ words }) {
   const frame = useCurrentFrame(); const { fps } = useVideoConfig();
   const t = frame / fps;
   const idx = words.findIndex((w, k) => t >= w.start - 0.03 && t < (words[k + 1]?.start ?? w.end + 0.35));
   if (idx < 0) return null;
   const w = words[idx];
   const clean = w.text.replace(/[.,!?;:"“”…]/g, '');
-  const strong = /\d/.test(clean) || clean.length >= 8 || /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}$/.test(clean) || /!$/.test(w.text);
-  const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 11, mass: 0.5 } });
+  const cta = /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{3,}$/.test(clean);
+  const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 14, mass: 0.4 } });
   return (
-    <div style={{ position: 'absolute', left: 30, right: 30, top: 760, display: 'flex', justifyContent: 'center' }}>
+    <div style={{ position: 'absolute', left: 30, right: 30, top: 900, display: 'flex', justifyContent: 'center' }}>
       <span style={{
-        fontFamily: strong ? '"Bebas Neue"' : `"${CAP_FONT}"`, fontWeight: strong ? 400 : 900, fontSize: strong ? 104 : 70,
-        letterSpacing: strong ? 2 : 0, color: strong ? accent : '#fff', textTransform: strong ? 'uppercase' : 'lowercase',
-        WebkitTextStroke: '9px #000', paintOrder: 'stroke fill', textShadow: '0 6px 0 rgba(0,0,0,0.85)',
-        transform: `scale(${0.6 + s * 0.4}) rotate(${strong ? -3 : 0}deg)`, display: 'inline-block',
-      }}>{clean || w.text}</span>
+        fontFamily: `"${CAP_FONT}"`, fontWeight: 800, fontSize: cta ? 64 : 46, color: '#fff',
+        WebkitTextStroke: '7px #000', paintOrder: 'stroke fill', textShadow: '0 3px 6px rgba(0,0,0,0.5)',
+        transform: `scale(${0.85 + s * 0.15})`, display: 'inline-block',
+      }}>{cta ? `“${clean}”` : (clean || w.text)}</span>
     </div>
   );
 }
@@ -95,7 +124,7 @@ function Music({ src, audio, starts, fps }) {
     let i = starts.findIndex((st, k) => f >= st && (k === starts.length - 1 || f < starts[k + 1]));
     if (i < 0) i = 0;
     const t = (f - starts[i]) / fps;
-    const talking = audio[i].words.some((w) => t >= w.start - 0.1 && t <= w.end + 0.1);
+    const talking = (audio[i].words || []).some((w) => t >= w.start - 0.1 && t <= w.end + 0.1);
     return talking ? 0.08 : 0.15;
   };
   return <Audio src={staticFile(src)} volume={vol} />;
@@ -112,7 +141,7 @@ export function Story({ script, brand, audio, music }) {
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
       {script.shots.map((sh, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
-          <Shot sh={sh} a={audio[i]} dur={durs[i]} i={i} accent={accent} />
+          {sh.type === 'cartela' ? <Card text={sh.on_screen} dur={durs[i]} /> : <Shot sh={sh} a={audio[i]} dur={durs[i]} i={i} accent={accent} />}
         </Sequence>
       ))}
     </AbsoluteFill>
