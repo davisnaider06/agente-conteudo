@@ -193,6 +193,9 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 
 // ---------- tipo "mascote 3D" ----------
 const CLAY = 'Cute 3D toy animation render (soft clay / vinyl toy look), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
+// trava de identidade: o boneco não pode virar bicho nem ganhar partes novas
+const LOCK = 'It is NOT an animal: no ears, no snout, no nose, no fur, no tail, no mouth unless smiling simply; do not add, remove or change body parts; same size proportions as the reference.';
+const NEG = 'dog, cat, animal, ears, snout, fur, tail, morphing, transforming character, different character, extra limbs, extra eyes, deformed body, melting, text glitches, subtitles, watermark';
 const MOODS = { normal: 'with a friendly expression', triste: 'sad, droopy eyes, desaturated gray-tinted body', feliz: 'very happy, big smile, bouncing', focado: 'focused, wearing small work goggles', surpreso: 'surprised, eyes wide open' };
 
 /** Mascote: 1 imagem de referência (semente fixa por marca) + 1 imagem por cena + clipe animado sem som por cena. */
@@ -212,21 +215,21 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
   const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
-  let refUrl = ref.images?.[0]?.url;
+  let refUrl = ref.images?.[0]?.url; let origRef = null;
   if (!refUrl) throw new Error('não gerou o mascote');
   // mestre 3D: transforma o mascote (às vezes um desenho chapado) num boneco 3D UMA vez; todas as cenas partem dele (mesmo boneco do início ao fim)
   if (script.mascotRef) {
     try {
       const m = await falRun(editModel, key, { prompt: `${CLAY}. Turn this exact character into a 3D toy figure: keep EXACTLY the same silhouette, proportions, colors, eyes and number of arms and legs (${script.mascot}). Full body, front three-quarter view, centered, standing, plain soft neutral background.`, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
-      if (m.images?.[0]?.url) { refUrl = m.images[0].url; await download(refUrl, path.join(dir, 'master.jpg')).catch(() => {}); }
+      if (m.images?.[0]?.url) { origRef = refUrl; refUrl = m.images[0].url; await download(refUrl, path.join(dir, 'master.jpg')).catch(() => {}); }
     } catch (e) { if (e.fatal && !/ 422:/.test(e.message)) throw e; console.error('mestre 3D:', e.message); }
   }
   const set = script.set ? `Setting (same set in every shot): ${script.set}.` : '';
   const urls = await pool(script.shots, 6, async (sh, i) => {
-    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is EXACTLY the 3D character from the reference image (identical shape, colors, eyes, arms and legs: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
+    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is EXACTLY the 3D character from the reference images (identical shape, colors, eyes, arms and legs: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. ${LOCK} Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
     const file = path.join(dir, `s${i}.jpg`);
     for (let t = 0; t < 2; t++) {
-      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: origRef ? [refUrl, origRef] : [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
       const url = r.images?.[0]?.url;
       if (!url) throw new Error('sem imagem');
       await download(url, file);
@@ -250,8 +253,8 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const sh = script.shots[i];
     try {
       const veo = /veo/.test(vidModel);
-      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. Claymation stop-motion feel, bouncy squash-and-stretch animation, lively camera. No speech, no text.`;
-      const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p' } : { prompt, image_url: urls[i], duration: '5' };
+      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot keeps exactly the same blocky body, eyes, arms and legs during the whole clip; it never transforms into another creature. Claymation stop-motion feel, bouncy animation, lively camera. No speech, no new text.`;
+      const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p', negative_prompt: NEG } : { prompt, image_url: urls[i], duration: '5' };
       const r = await falRun(vidModel, key, body, 420000);
       if (!r.video?.url) throw new Error('sem vídeo');
       await download(r.video.url, path.join(dir, `s${i}.mp4`));

@@ -3,9 +3,9 @@
   "handle": "@opusnex.ai",
   "tagline": "Intelligence. Creation. Evolution.",
   "promise": "Transformar inteligência em grandes realizações.",
-  "positioning": "Engenharia de IA aplicada para empresas de alta performance: sistemas autônomos, agentes e integração corporativa.",
-  "audience": "Donos, diretores e gestores de empresas médias e grandes que querem tirar custo e tempo da operação com IA.",
-  "tone": "Institucional, técnico, confiante e conciso. Frases curtas. Dado concreto antes de opinião. Nunca hype vazio, nunca emoji em excesso. pt-BR.",
+  "positioning": "Agente de IA que cria e posta conteúdo de Instagram (reels animados, carrosséis) para empresas e criadores: do tema ao post, sem gravar e sem editar.",
+  "audience": "Donos de negócio, criadores, social medias e agências que querem postar todo dia com qualidade e crescer no Instagram sem gastar horas produzindo. Não são desenvolvedores: querem ver o que a IA consegue gerar e o resultado (views, seguidores, clientes).",
+  "tone": "Direto, confiante e acessível. Frases curtas, resultado concreto antes de opinião, zero jargão técnico, nunca hype vazio. pt-BR.",
   "colors": {
     "bg": "#0B0D12",
     "surface": "#181C24",
@@ -18,7 +18,11 @@
     "body": "DM Sans",
     "mono": "IBM Plex Mono"
   },
-  "logo": { "white": "logo_white.png", "symbol_white": "symbol_white.png", "blend": "screen" },
+  "logo": {
+    "white": "logo_white.png",
+    "symbol_white": "symbol_white.png",
+    "blend": "screen"
+  },
   "rules": [
     "Fundo escuro como padrão; ciano só para destaque (1 elemento ou palavra por slide).",
     "Tags técnicas em IBM Plex Mono no formato '01 // TEXTO'.",

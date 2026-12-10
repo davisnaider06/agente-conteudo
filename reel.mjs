@@ -42,22 +42,25 @@ const Reel = z.object({
 });
 
 // ---------- regras de roteiro comuns (o que separa um reel bom de um fraco) ----------
-const COPY = `COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
+const COPY = `PÚBLICO: quem assiste NÃO é desenvolvedor. São donos de negócio, criadores, social medias e empresas que querem ver O QUE a IA consegue produzir para eles (vídeos, posts, atendimento, vendas, tempo livre). Fale de RESULTADO que a pessoa entende: views, seguidores, clientes, vendas, horas economizadas, dinheiro. PROIBIDO jargão técnico: repositório, GitHub, código, API, LLM, framework, deploy, prompt engineering, terminal. Se precisar citar ferramenta, cite pelo que ela faz ("o Claude escreveu o roteiro", "a IA editou o vídeo").
+
+COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
 1. PROMESSA: antes de tudo, defina em "promise" o que a pessoa ganha se assistir até o fim (algo concreto: uma lista, um atalho, um número, um jeito de economizar).
 2. GANCHOS: escreva 3 opções em "hooks" (até 12 palavras cada, falados em 3 segundos) e use a MELHOR como primeira fala. Fórmulas que funcionam:
-   - número + promessa: "5 repositórios do GitHub que fazem o trabalho de um time inteiro"
-   - resultado pessoal: "Eu parei de pagar 3 assinaturas com isso aqui"
-   - contraste: "Seu concorrente responde em 8 segundos. Você, em 3 horas."
-   - erro: "Pare de usar o ChatGPT assim"
-   - segredo: "Ninguém te conta isso sobre o Claude Code"
+   - resultado com número e prazo (o MELHOR para esta marca): "O Claude me fez viralizar 3 vídeos em 7 dias", "Postei 30 reels em 30 dias sem gravar nenhum"
+   - prova: "Esse vídeo foi feito 100% por IA em 4 minutos"
+   - contraste: "Seu concorrente posta todo dia. Você, uma vez por mês."
+   - erro: "Pare de pedir post pro ChatGPT assim"
+   - segredo: "Ninguém te conta como esses perfis postam todo dia"
    Nunca abra com apresentação, saudação ou "hoje vou falar".
-3. ESPECÍFICO SEMPRE: nomes reais (ferramentas, apps, repositórios, empresas), números reais (preço, minutos, estrelas, %), passos que a pessoa consegue fazer hoje. Use os FATOS PESQUISADOS abaixo quando houver. Se não tiver um dado confiável, use exemplo concreto do dia a dia ("o cliente manda áudio às 23h") em vez de inventar estatística.
+3. ESPECÍFICO SEMPRE: nomes reais (apps, empresas, tipos de negócio), números reais (preço, minutos, estrelas, %), passos que a pessoa consegue fazer hoje. Use os FATOS PESQUISADOS abaixo quando houver. Se não tiver um dado confiável, use exemplo concreto do dia a dia ("o cliente manda áudio às 23h") em vez de inventar estatística.
 4. PROIBIDO frase genérica que caberia em qualquer vídeo: "a IA está transformando tudo", "aumente sua produtividade", "isso vai mudar sua vida", "no mundo de hoje", "revolucionar", "alavancar", "jornada", "incrível", "poderoso". Teste: se a frase sair do roteiro e o vídeo não perder informação, corte.
 5. UMA ideia por frase, 4 a 12 palavras, linguagem falada (como um áudio para um amigo). Verbos no presente, "você".
 6. LOOP ABERTO: o gancho promete algo que só se resolve no fim ("e o último é o que mais uso", "o número 1 é de graça").
-7. LISTA/RANKING: cada item = NOME + o que faz em uma frase + um dado (preço, estrelas, tempo economizado). Do menos ao mais impressionante.
+7. LISTA/RANKING: cada item = NOME + o que faz por você em uma frase + um dado (tempo, dinheiro, resultado). Do menos ao mais impressionante.
 8. VIRADA no terço final: o erro que todo mundo comete x o jeito certo, ou o resultado surpreendente com número.
-9. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
+9. PROFUNDIDADE: mostre o COMO (o passo que a pessoa não sabia), não só o "o quê". Raso = "a IA cria vídeos". Bom = "eu mando o tema no Telegram, a IA escreve o roteiro, gera o vídeo e posta às 18h".
+10. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
 
 // pesquisa rápida antes do roteiro: fatos concretos (nomes, números, passos) com fonte. Haiku + até 3 buscas, ~US$ 0,03.
 const FACTS_MODEL = process.env.FACTS_MODEL || 'claude-haiku-5-5';
@@ -67,7 +70,7 @@ async function researchFacts(api, brandJson, theme) {
     const messages = [{ role: 'user', content:
       `Você pesquisa fatos para um roteiro de reel de Instagram desta marca:\n${brandJson}\n\n` +
       (theme ? `TEMA: "${theme}"` : 'Escolha UM tema atual e forte no nicho da marca e diga qual é na primeira linha.') +
-      `\n\nPesquise na web (no máximo 3 buscas) e entregue SÓ uma lista de 6 a 12 fatos curtos e verificados, cada um com: nome real (ferramenta, repo, empresa, pessoa), ` +
+      `\n\nO público NÃO é técnico (donos de negócio, criadores, social medias): busque fatos de resultado e casos reais (perfis que cresceram, tempo economizado, como a IA está sendo usada em conteúdo e vendas), nada de repositórios ou código. Pesquise na web (no máximo 3 buscas) e entregue SÓ uma lista de 6 a 12 fatos curtos e verificados, cada um com: nome real (ferramenta, repo, empresa, pessoa), ` +
       `número concreto (preço, estrelas, %, tempo, data) e, quando houver, um passo prático. Termine com 1 linha "ÂNGULO:" sugerindo o gancho mais forte. Nada inventado; pt-BR.` }];
     let msg;
     for (let i = 0; i < 4; i++) {
@@ -114,7 +117,7 @@ IMAGENS (fundo da cena, com zoom lento):
 - source "ia": cena criativa ou específica que banco de fotos não tem (metáfora visual, objeto estilizado, cenário 3D).
 - query: 2 a 4 palavras EM INGLÊS para buscar a foto (ex.: "woman phone store"). Sempre preencha, mesmo em "ia" (é o plano B).
 - prompt: descrição EM INGLÊS de 15 a 30 palavras para gerar a imagem: assunto, ambiente, luz, estilo ("cinematic photo", "3D render"). Vertical, sem texto, sem logos, sem pessoas famosas, sem marcas. Sempre preencha.
-- A imagem complementa a fala (mostra a situação), não ilustra palavra por palavra.
+- A imagem mostra EXATAMENTE a situação da fala daquela cena (quem vê sem som entende). Nada genérico ou decorativo sem relação com a frase.
 
 VISUAL (look): escolha a identidade visual DESTE reel de acordo com o tema e a emoção, variando entre vídeos (nada de usar sempre azul/escuro).
 - palette: neon_roxo (tecnologia, futuro), por_do_sol (inspiração, conquista), verde_menta (dinheiro, crescimento, saúde), vermelho_forte (alerta, erro, urgência), creme_laranja (claro, editorial, didático), preto_amarelo (impacto, aviso, polêmica), rosa_choque (jovem, criativo, viral), oceano_profundo (calma, confiança), terra_quente (humano, artesanal, história), branco_minimal (limpo, premium), vinho_dourado (luxo, exclusivo), lima_eletrico (energia, esporte, ousado).
@@ -251,7 +254,7 @@ Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 70 a 95 palavra
 CAMPOS DE CADA CENA:
 - title: etiqueta do topo, 2 a 4 palavras (ex.: "VIRALIZEI EM 1 SEMANA", "5 · claude-code-setup"). No look "arcade" escreva em minúsculas e marque UMA palavra com asteriscos para destacar em itálico colorido (ex.: "os 5 *plugins*", "corta a *enrolação*"); no "oficina" use CAIXA ALTA sem asteriscos.
 - narration: 5 a 9 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
-- image_prompt EM INGLÊS (20 a 40 palavras): SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
+- image_prompt EM INGLÊS (20 a 40 palavras): a TRADUÇÃO VISUAL LITERAL da narração DESTA cena. Quem assistir sem som precisa entender o que está sendo dito. Ex.: narração "postei 30 vídeos em 30 dias" -> "the mascot pinning 30 tiny glowing phone screens onto a giant wall calendar"; narração "o Claude escreveu o roteiro" -> "the mascot reading a long paper script that prints out of a friendly orange computer". Proibido objeto aleatório ou decorativo que não tenha a ver com a frase. SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
 - motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan).
 - mood: emoção do mascote (triste na parte de "antes").
 - overlay: elemento gráfico por cima do vídeo:

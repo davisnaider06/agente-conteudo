@@ -69,11 +69,12 @@ try {
   fs.mkdirSync(PUB, { recursive: true });
   fs.cpSync(path.join(ROOT, 'sfx'), path.join(PUB, 'sfx'), { recursive: true });
   // mascote enviado pelo cliente (video/assets/mascots/<cliente>.png + .json com a descrição)
-  const mFile = path.join(ROOT, 'assets', 'mascots', `${job.clientId || ''}.png`);
-  if (job.clientId && fs.existsSync(mFile)) {
+  const mId = [job.clientId, job.brandId].find((x) => x && fs.existsSync(path.join(ROOT, 'assets', 'mascots', `${x}.png`)));
+  const mFile = path.join(ROOT, 'assets', 'mascots', `${mId || ''}.png`);
+  if (mId) {
     fs.copyFileSync(mFile, path.join(PUB, 'mascot.png'));
     job.brand.mascotImg = 'mascot.png';
-    const meta = path.join(ROOT, 'assets', 'mascots', `${job.clientId}.json`);
+    const meta = path.join(ROOT, 'assets', 'mascots', `${mId}.json`);
     if (job.script.kind === 'mascote') {
       // referência já em 9:16 (mascote centralizado num fundo neutro): o edit e o Veo seguem o formato da imagem
       const vref = path.join(PUB, 'mascot-ref.jpg');

@@ -454,6 +454,7 @@ async function handleReelJob(req, res) {
         : { title: reel.title, scenes: reel.scenes },
       brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech', look: reel.look || null },
       clientId: c.id,
+      brandId: c.brand,
       tts: voiceFor(c),
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
       images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',
