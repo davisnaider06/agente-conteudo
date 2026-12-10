@@ -35,7 +35,7 @@ export function fixClip(file) {
 }
 const dataUri = (file) => `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`;
 
-const STYLE = 'Pixar-style 3D animated movie still, stylized characters with expressive big eyes, soft subsurface skin, cinematic lighting, rich colors, shallow depth of field, vertical 9:16 frame, no text, no watermark';
+const STYLE = 'Pixar-style 3D animated movie still, stylized characters with expressive big eyes, soft subsurface skin, cinematic lighting with a soft key light and a rim light separating the subject from the background, clear foreground / midground / background depth, subject placed on a rule-of-thirds line, rich colors, shallow depth of field, vertical 9:16 frame, no text, no watermark';
 const T = (ms) => AbortSignal.timeout(ms);
 
 async function falRun(model, key, body, timeout = 180000) {
@@ -99,6 +99,17 @@ export function estimateWords(line, dur) {
   const start = 0.5, span = Math.min(dur - 1.0, ws.length * 0.42);
   const step = span / Math.max(ws.length, 1);
   return ws.map((w, i) => ({ text: w, start: start + i * step, end: start + (i + 1) * step }));
+}
+/** Legenda com o texto do roteiro e os tempos medidos na fala do clipe (whisper).
+ * Mesmo nº de palavras: tempo a tempo. Senão: espalha as palavras do roteiro entre o início e o fim da fala real. */
+export function fitWords(line, heard, dur) {
+  const ws = line.split(/\s+/).filter(Boolean);
+  if (!heard.length) return estimateWords(line, dur);
+  if (heard.length === ws.length) return ws.map((w, i) => ({ text: w, start: heard[i].start, end: heard[i].end }));
+  const t0 = heard[0].start, t1 = Math.min(heard[heard.length - 1].end, dur - 0.1);
+  const len = ws.map((w) => w.length + 2), tot = len.reduce((a, b) => a + b, 0);
+  let t = t0;
+  return ws.map((w, i) => { const st = t; t += ((t1 - t0) * len[i]) / tot; return { text: w, start: st, end: t }; });
 }
 const isNarr = (sh) => !sh.speaker || sh.speaker.toLowerCase() === 'narrador';
 export { isNarr };
@@ -175,7 +186,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
       const who = (script.characters.find((c) => c.name.toLowerCase() === (sh.speaker || '').toLowerCase()));
       const speech = isNarr(sh) ? 'No one speaks; only ambient sound effects of the scene.'
         : `${who ? `The ${who.voice.replace('_', ' ').replace('homem', 'man').replace('mulher', 'woman').replace('jovem', 'young').replace('adulto', 'adult').replace('adulta', 'adult').replace('idoso', 'old').replace('idosa', 'old').replace('crianca', 'child')} character ${who.name}` : 'The main character'} speaks in Brazilian Portuguese, with clear lip sync and emotion: "${sh.line}"`;
-      const acting = 'Facial expressions change visibly during the clip to match the emotion of the line (eyebrows, eyes, mouth, cheeks), exaggerated Pixar-style acting, blinking, head and hand gestures.';
+      const acting = 'Facial expressions change visibly during the clip to match the emotion of the line (eyebrows, eyes, mouth, cheeks), exaggerated Pixar-style acting, blinking, head and hand gestures. One main action per clip, with a small anticipation before the big gesture and follow-through after it. The camera is never fully static (slow ~4% push-in or a gentle rack focus).';
       const prompt = `${sh.motion || 'characters move naturally, camera slowly pushes in'}. ${acting} ${veo ? speech + ' Natural ambient sound effects. No background music, no subtitles, no text on screen.' : ''} Pixar-style 3D animated movie, expressive acting, fluid character animation, dynamic camera`;
       const body = veo
         ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 6}s`, generate_audio: true, resolution: '720p' }
@@ -253,7 +264,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const sh = script.shots[i];
     try {
       const veo = /veo/.test(vidModel);
-      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot keeps exactly the same blocky body, eyes, arms and legs during the whole clip; it never transforms into another creature. Claymation stop-motion feel, bouncy animation, lively camera. No speech, no new text.`;
+      const prompt = `${sh.motion || 'the mascot moves playfully, camera slowly pushes in'}. The mascot keeps exactly the same blocky body, eyes, arms and legs during the whole clip; it never transforms into another creature. Claymation stop-motion feel. Animation principles: a small anticipation before each gesture, squash and stretch that keeps the same volume, overshoot and settle, follow-through on arms. One clear action per clip. Camera never static: slow ~4% push-in, or a quick whip pan at the start. No speech, no new text.`;
       const body = veo ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: false, resolution: '720p', negative_prompt: NEG } : { prompt, image_url: urls[i], duration: '5' };
       const r = await falRun(vidModel, key, body, 420000);
       if (!r.video?.url) throw new Error('sem vídeo');

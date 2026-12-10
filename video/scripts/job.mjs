@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
-import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, estimateWords, isNarr } from './story.mjs';
+import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, estimateWords, fitWords, isNarr } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -148,6 +148,26 @@ try {
 
   let imgWarns = [];
   if (story || mascot) imgWarns = await storyPrep;
+  // história com Veo: a legenda segue a fala REAL do clipe (tempo medido no áudio), não uma estimativa
+  if (veo && !process.env.FAKE_TTS) {
+    const idx = job.script.shots.map((sh, i) => (!isNarr(sh) && sh.clip ? i : -1)).filter((i) => i >= 0);
+    if (idx.length) {
+      try {
+        execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' });
+        const af = path.join(ROOT, 'out', 'align.json');
+        fs.mkdirSync(path.dirname(af), { recursive: true });
+        execFileSync('python3', [path.join(ROOT, 'scripts', 'align.py'), af, ...idx.map((i) => path.join(PUB, job.script.shots[i].clip))], { stdio: 'inherit' });
+        const al = JSON.parse(fs.readFileSync(af, 'utf8'));
+        let ok = 0;
+        idx.forEach((i, k) => {
+          const w = al[k]?.words;
+          if (!w?.length) return;
+          audio[i] = { ...audio[i], words: fitWords(job.script.shots[i].line, w, job.script.shots[i].dur) }; ok++;
+        });
+        console.log(`legenda sincronizada pela fala real em ${ok}/${idx.length} cortes`);
+      } catch (e) { console.error('alinhamento falhou (fica a estimativa):', e.message); }
+    }
+  }
   else if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
   // trilha: faixa própria em video/music/ (se houver) ou gerada por código; nunca derruba o render
   let music = null;

@@ -190,6 +190,8 @@ const Shot = z.object({
   motion: z.string(),
 });
 const Story = z.object({
+  logline: z.string(),
+  arc: z.string(),
   title: z.string(),
   characters: z.array(Character),
   shots: z.array(Shot),
@@ -201,6 +203,15 @@ const STORY_GUIDE = `Você escreve roteiros de REELS de HISTÓRIA ANIMADA (estil
 É UM VÍDEO DE ANIMAÇÃO DE VERDADE (todos os cortes animados por IA a partir de uma imagem), não slides.
 Formato que viraliza: mini-história com personagens, conflito emocional e virada no fim (ex.: jovem desacreditado pela família que dá a volta por cima; gentileza com um estranho que volta multiplicada; "anos depois..."). A mensagem final conecta com o posicionamento da marca, sem parecer anúncio.
 
+É UMA HISTÓRIA DE VERDADE, CONTÍNUA (o erro mais grave é virar lista ou aula):
+- logline (antes de tudo): 1 frase "QUEM quer O QUÊ, mas O QUE IMPEDE; no fim, O QUE MUDA".
+- arc: a sequência de causa e efeito em 1 parágrafo: cada cena acontece POR CAUSA da anterior ("então...", "mas...", "por isso..."). Nunca "e depois, outra coisa".
+- UM protagonista do começo ao fim, com um objetivo concreto. Os outros personagens existem para atrapalhar ou ajudar ESSE objetivo.
+- Os personagens FALAM ENTRE SI dentro da cena (diálogo), nunca para a câmera explicando. PROIBIDO: dicas numeradas, "primeiro/segundo/terceiro", "passo 1, 2, 3", "um/dois/três/quatro", lista de benefícios, falas de palestra ou de propaganda.
+- Se o TEMA pedido for uma dica, lista ou tutorial, transforme em UMA situação vivida pelo protagonista (ele erra, sofre a consequência, descobre a saída e colhe o resultado). A lição aparece na ação, não em explicação.
+- Continuidade: o mesmo lugar ou uma progressão lógica de lugares; objetos e roupas que aparecem continuam iguais; o tempo anda para frente ("no dia seguinte", "meses depois" só pela narração).
+- Quem não leu o roteiro e assistir só as cenas em ordem tem que entender a história.
+
 PERSONAGENS: 1 a 3. name curto. look EM INGLÊS, bem específico e fixo (idade, cabelo, rosto, roupa, um detalhe marcante), pois será repetido em todas as cenas para manter o personagem igual. voice: o tipo de voz.
 
 CENAS (shots): CADA CENA VIRA UM CLIPE DE VÍDEO ANIMADO COM SOM (4 a 8 segundos), gerado por IA a partir de uma imagem. O personagem FALA a line dentro do clipe, com a boca sincronizada, e o clipe tem som ambiente. Pense como diretor de animação.
@@ -210,7 +221,7 @@ CENAS (shots): CADA CENA VIRA UM CLIPE DE VÍDEO ANIMADO COM SOM (4 a 8 segundos
 - characters: names dos personagens que aparecem na imagem (quem fala tem que aparecer, de preferência de frente para a câmera).
 - image_prompt EM INGLÊS (25 a 50 palavras): o PRIMEIRO QUADRO do clipe: enquadramento (close-up, medium shot, over the shoulder, wide shot), pose, a EMOÇÃO EXATA do rosto nesse momento (furious, crying, shocked jaw drop, smug smirk, terrified, laughing) diferente em cada cena, cenário, luz cinematográfica. NÃO descreva a aparência dos personagens (ela é adicionada automaticamente). Quem fala aparece com o rosto visível. Sem texto escrito na imagem, sem marcas reais, sem pessoas famosas.
 - animate: true em TODAS as cenas.
-- motion EM INGLÊS (15 a 30 palavras): a atuação (como a expressão MUDA durante o clipe, ex.: "his smile fades into shock") e a câmera durante o clipe (ex.: "he slams the table and leans forward angrily, camera slowly pushes in"). Não repita a fala aqui.
+- motion EM INGLÊS (15 a 30 palavras): a atuação (como a expressão MUDA durante o clipe, ex.: "his smile fades into shock") e a câmera durante o clipe (ex.: "he slams the table and leans forward angrily, camera slowly pushes in"). UMA ação principal por clipe, com antecipação antes do gesto forte. Varie a câmera entre cenas (push in lento, rack focus, low angle, over the shoulder); câmera nunca parada. Não repita a fala aqui.
 1ª cena: gancho forte que prende em 2 segundos (fala ou ação impactante). Última cena: fechamento com a lição/virada e convite sutil (ex.: "Comenta EU se você já passou por isso").
 
 LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
@@ -222,7 +233,7 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
   const msg = await api.parse({
-    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Story) },
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Story) },
     messages: [{ role: 'user', content:
       `${guide}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
@@ -231,7 +242,18 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
   });
   check(msg, 'roteiro da história');
   if (!msg.parsed_output) throw new Error('roteiro da história: saída não validou no schema');
-  const r = msg.parsed_output;
+  let r = msg.parsed_output;
+  // duração mínima de verdade (60 s): mede pelo tamanho das falas (mesma conta do render) e, se faltar, pede para alongar a HISTÓRIA
+  // (antes o render esticava os clipes para 8 s e o Veo enchia o silêncio: fala fora de sincronia)
+  const secs = (x) => x.shots.slice(0, short ? 4 : 13).reduce((a, sh) => { const n = sh.line.split(/\s+/).filter(Boolean).length / 2.6 + 1.4; return a + (n <= 4 ? 4 : n <= 6 ? 6 : 8); }, 0);
+  if (!short && secs(r) < 60) {
+    const m2 = await api.parse({
+      model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Story) },
+      messages: [{ role: 'user', content: `${guide}\n\nMARCA:\n${brandJson}\n\nROTEIRO ATUAL:\n${JSON.stringify(r)}\n\nEle dá só ${secs(r)} segundos e o mínimo é 60. Reescreva a MESMA história mais longa: mais cenas (até 12) e falas de 14 a 18 palavras, aprofundando o conflito e a virada, sem enrolar e sem virar lista.` }],
+    });
+    check(m2, 'roteiro da história (alongar)');
+    if (m2.parsed_output && secs(m2.parsed_output) > secs(r)) r = m2.parsed_output;
+  }
   // custo: no máximo 6 clipes no teste curto e 14 no completo
   const cap = short ? 4 : 13;
   r.shots = r.shots.slice(0, cap); r.shots.forEach((sh) => { sh.animate = true; });
@@ -283,7 +305,7 @@ CAMPOS DE CADA CENA:
 - title: etiqueta do topo, 2 a 4 palavras (ex.: "VIRALIZEI EM 1 SEMANA", "5 · claude-code-setup"). No look "arcade" escreva em minúsculas e marque UMA palavra com asteriscos para destacar em itálico colorido (ex.: "os 5 *plugins*", "corta a *enrolação*"); no "oficina" use CAIXA ALTA sem asteriscos.
 - narration: 5 a 9 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
 - image_prompt EM INGLÊS (20 a 40 palavras): a TRADUÇÃO VISUAL LITERAL da narração DESTA cena. Quem assistir sem som precisa entender o que está sendo dito. Ex.: narração "postei 30 vídeos em 30 dias" -> "the mascot pinning 30 tiny glowing phone screens onto a giant wall calendar"; narração "o Claude escreveu o roteiro" -> "the mascot reading a long paper script that prints out of a friendly orange computer". Proibido objeto aleatório ou decorativo que não tenha a ver com a frase. SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
-- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan).
+- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan). UMA ação por clipe, com antecipação (se prepara antes do gesto) e exagero cartoon (squash and stretch). Alterne a câmera entre cenas; whip pan na virada de bloco.
 - mood: emoção do mascote (triste na parte de "antes").
 - overlay: elemento gráfico por cima do vídeo:
   - contador: value = número final (ex.: "2400000"), items = [rótulo curto, ex.: "VIEWS"]
