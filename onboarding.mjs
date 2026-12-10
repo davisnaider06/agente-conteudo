@@ -4,7 +4,7 @@
 //  3. Dados da marca (gera brands/<id>/brand.json)
 import fs from 'node:fs';
 import path from 'node:path';
-import { tenantByInvite, updateTenant } from './store.mjs';
+import { tenantByInvite, updateTenant, loadTenants } from './store.mjs';
 import { kvSet } from './kv.mjs';
 import { brandDir, brandWriteDir } from './paths.mjs';
 
@@ -21,7 +21,7 @@ const CONFIG_ID = process.env.IG_CONFIG_ID || '2094217555298777';
 const G = `https://graph.facebook.com/${V}`;
 const get = (p, q) => fetch(`${G}/${p}?${new URLSearchParams(q)}`).then((x) => x.json());
 
-export async function exchangeCode(code) {
+export async function exchangeCode(code, taken = new Set()) {
   const r = await get('oauth/access_token', { client_id: IG_APP_ID, client_secret: IG_APP_SECRET, redirect_uri: redirectUri(), code });
   if (!r.access_token) throw new Error(r.error?.message || 'falha no login');
   let token = r.access_token, expires = r.expires_in ? Date.now() + r.expires_in * 1000 : Date.now() + 3650 * 864e5;
@@ -32,7 +32,9 @@ export async function exchangeCode(code) {
   // acha a conta do Instagram liberada no login
   // Login unificado entrega token de usuário do sistema (SUAT): a conta vem em me/assigned_instagram_accounts
   const assigned = await get('me/assigned_instagram_accounts', { fields: 'id,username', access_token: token });
-  let ig = assigned.data?.[0] ?? null;
+  // várias contas no mesmo portfólio: prefere a que ainda não está ligada a outro cliente
+  let ig = assigned.data?.find((a) => !taken.has(String(a.id))) ?? assigned.data?.[0] ?? null;
+  if (assigned.data?.length > 1) console.log('ig assigned', assigned.data.map((a) => a.username).join(','), '->', ig?.username);
   if (ig?.id) return { token, expires, userId: String(ig.id), username: ig.username };
   console.error('ig assigned', JSON.stringify(assigned).slice(0, 500));
   const pages = await get('me/accounts', { fields: 'instagram_business_account{id,username}', access_token: token });
@@ -170,7 +172,7 @@ export async function handleOnboarding(req, res, { botUsername, onConnected }) {
     let msg;
     try {
       if (!code) throw new Error(url.searchParams.get('error_description') || 'login cancelado');
-      const ig = await exchangeCode(code);
+      const ig = await exchangeCode(code, new Set(loadTenants().filter((x) => x.id !== t.id).map((x) => String(x.ig_user_id)).filter(Boolean)));
       updateTenant(t.id, { ig_token: ig.token, ig_token_expires: ig.expires, ig_user_id: ig.userId, ig_username: ig.username });
       onConnected?.({ ...t, ig_username: ig.username }, 'instagram');
       msg = `Instagram @${ig.username} conectado!`;
