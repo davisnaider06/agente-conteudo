@@ -60,7 +60,10 @@ COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
 7. LISTA/RANKING: cada item = NOME + o que faz por você em uma frase + um dado (tempo, dinheiro, resultado). Do menos ao mais impressionante.
 8. VIRADA no terço final: o erro que todo mundo comete x o jeito certo, ou o resultado surpreendente com número.
 9. PROFUNDIDADE: mostre o COMO (o passo que a pessoa não sabia), não só o "o quê". Raso = "a IA cria vídeos". Bom = "eu mando o tema no Telegram, a IA escreve o roteiro, gera o vídeo e posta às 18h".
-10. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
+10. DESTRINCHAR O TEMA: não fique na superfície. Quebre o tema em 3 a 5 passos/partes numeradas, e cada uma tem: O QUÊ (nome do passo) + COMO (a ação exata) + EXEMPLO concreto (situação real, número, antes x depois). A pessoa tem que sair do vídeo sabendo fazer algo que não sabia.
+11. RETENÇÃO A CADA 3 CENAS (re-gancho): a cada 2 ou 3 cenas, uma frase que reabre a curiosidade e dá motivo para continuar: "mas foi o passo 3 que fez explodir", "e aqui todo mundo erra", "só que tem um detalhe", "agora vem a parte que ninguém faz". Nunca deixe 3 cenas seguidas só explicando.
+12. TENSÃO: mostre o que a pessoa perde se não fizer (cliente indo pro concorrente, vídeo com 200 views) antes de mostrar a solução.
+13. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
 
 // pesquisa rápida antes do roteiro: fatos concretos (nomes, números, passos) com fonte. Haiku + até 3 buscas, ~US$ 0,03.
 const FACTS_MODEL = process.env.FACTS_MODEL || 'claude-haiku-5-5';
@@ -88,6 +91,30 @@ async function researchFacts(api, brandJson, theme) {
   }
 }
 const factsBlock = (f) => (f ? `\n\nFATOS PESQUISADOS (use os nomes e números daqui):\n${f}` : '');
+
+// segunda passada: editor de retenção. Reescreve as cenas fracas mantendo o formato (≈ US$ 0,04).
+async function retentionPass(api, schema, r, label) {
+  if (process.env.REEL_EDITOR === 'off') return r;
+  try {
+    const msg = await api.parse({
+      model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(schema) },
+      messages: [{ role: 'user', content:
+        `Você é o EDITOR DE RETENÇÃO de reels. Um sócio assistiu a versão anterior e disse: "não prendeu, o conteúdo ficou raso e a imagem não tinha nexo com a fala".\n\n${COPY}\n\n` +
+        `Avalie este roteiro cena por cena como um espectador impaciente que rola o feed: em que cena ele sairia? Depois REESCREVA o roteiro inteiro corrigindo:\n` +
+        `- gancho: a 1ª fala tem número/resultado e promessa clara em até 12 palavras? Se não, troque pelo melhor dos hooks ou um melhor.\n` +
+        `- profundidade: cada passo tem o COMO e um EXEMPLO concreto? Troque frases vagas por específicas.\n` +
+        `- re-gancho a cada 2 ou 3 cenas; corte qualquer frase que não acrescente informação.\n` +
+        `- imagem: o prompt de imagem de cada cena mostra literalmente o que a fala daquela cena diz? Se não, reescreva o prompt.\n` +
+        `- elementos na tela (heading/items/overlay) batem com a fala da cena.\n` +
+        `Mantenha o mesmo formato JSON, o mesmo tema, o tamanho (número de cenas e palavras dentro dos limites) e todos os campos que já estão bons.\n\nROTEIRO:\n${JSON.stringify(r)}` }],
+    });
+    check(msg, `${label} (editor)`);
+    return msg.parsed_output || r;
+  } catch (e) {
+    console.error('editor de retenção falhou:', e.message);
+    return r;
+  }
+}
 
 const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segundos) em pt-BR.
 O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
@@ -141,7 +168,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
-  const r = msg.parsed_output;
+  const r = previous ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel');
   const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
   return { ...r, facts, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
@@ -298,7 +325,7 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
-  const r = msg.parsed_output;
+  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote');
   if (mascot) r.mascot = mascot;
   r.shots = r.shots.slice(0, 12);
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
