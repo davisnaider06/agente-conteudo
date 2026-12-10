@@ -467,7 +467,7 @@ function Cta({ s, brand }) {
   const pulse = 1 + Math.sin(frame / 6) * 0.03;
   return (
     <div style={{ position: 'absolute', top: 230, left: 52, right: 52, textAlign: 'center' }}>
-      {brand.logo ? <Img src={brand.logo} style={{ height: 70, objectFit: 'contain', opacity: pop(frame, fps), marginBottom: 40 }} /> : null}
+      {brand.logo ? <Img src={brand.logo} style={{ height: 70, objectFit: 'contain', opacity: pop(frame, fps), marginBottom: 40, filter: STYLE === 'creme' ? 'brightness(0)' : undefined }} /> : null /* logo branco some no creme: vira preto */}
       <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 62, color: c.light, lineHeight: 1.08, opacity: pop(frame, fps, 4) }}><Hi text={s.heading} hi={s.highlight} color={c.accent} underline frame={frame} /></div>
       <div style={{ position: 'relative', display: 'inline-block', marginTop: 50 }}>
         <div style={{ padding: '24px 44px', borderRadius: 60, background: c.accent, color: c.bg, fontFamily: f.display, fontWeight: 700, fontSize: 36, transform: `scale(${pop(frame, fps, 14) * (pressed ? 0.92 : pulse)})`, boxShadow: `0 0 ${frame > clickAt ? 50 : 0}px ${c.accent}` }}>{s.items[0] || 'Comente "EU QUERO"'}</div>
