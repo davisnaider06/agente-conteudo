@@ -12,6 +12,7 @@ import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
+import { critiqueReel } from './qa.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
@@ -539,6 +540,7 @@ async function handleReelJob(req, res) {
       brand: { ...brandForVideo(c.brand), style: reel.style === 'tech' ? 'tech' : 'creme', look: null }, // motion: sempre creme (aprovado); tech só se o reel pedir; sem paleta aleatória
       clientId: c.id,
       brandId: c.brand,
+      qa: process.env.REEL_QA !== 'off',
       tts: voiceFor(c),
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
       images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',
@@ -559,14 +561,24 @@ async function handleReelJob(req, res) {
     await notifyAdmins(bot, `❌ Render do reel falhou (${c.name}): ${body.toString().slice(0, 300)}`, reel.chatId);
     return true;
   }
+  // folha de quadros pra revisão de qualidade (só admin): chega antes do vídeo
+  if (u.searchParams.get('sheet')) {
+    reelSheets.set(reel.id, body.toString('base64'));
+    res.end('ok'); return true;
+  }
   reel.videoUrl = await uploadBuffer(body, `${c.id}/${reel.id}/reel.mp4`, 'video/mp4');
   reel.status = 'ready'; delete reel.job; save();
   res.end('ok');
   const warn = u.searchParams.get('warn');
   if (warn) bot.api.sendMessage(reel.chatId, `⚠️ ${warn}`).catch(() => {});
   sendReelVideo(c, reel, body).catch((e) => console.error('sendReelVideo', e));
+  const sheet = reelSheets.get(reel.id); reelSheets.delete(reel.id);
+  if (sheet) critiqueReel({ clientId: c.id, sheet, kind: reel.kind || reel.style, script: { shots: reel.shots, scenes: reel.scenes } })
+    .then((r) => notifyAdmins(bot, `${r.text}\n(${c.name} · "${reel.title}" · US$ ${r.costUsd})`))
+    .catch((e) => console.error('qa reel', e.message));
   return true;
 }
+const reelSheets = new Map(); // reel.id -> JPEG base64 (memória; se o servidor reiniciar no meio, só pula a revisão)
 
 function setupBot(bot, only) {
   // ---------- comandos ----------

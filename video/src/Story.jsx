@@ -37,11 +37,26 @@ function Still({ src, dur, i }) {
 
 function Shot({ sh, a, dur, i, accent }) {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const punch = interpolate(frame, [0, 5], [1.07, 1], { ...clamp, easing: Easing.out(Easing.cubic) }); // "soco" no corte
+  // cortes dentro do clipe (ritmo de ~2-3 s das referências sem pagar mais clipes): em clipes de 5 s ou mais,
+  // alterna enquadramento aberto / punch-in de 15% no rosto em fronteiras de palavra (sem cortar palavra no meio)
+  const sub = [];
+  if (sh.clip && dur >= 5 * fps && a.words?.length > 3) {
+    const n = dur >= 7 * fps ? 3 : 2;
+    for (let k = 1; k < n; k++) {
+      const target = (dur * k) / n;
+      const w = a.words.slice(1).map((x) => Math.round(x.start * fps)).reduce((b, f) => (Math.abs(f - target) < Math.abs(b - target) ? f : b), Math.round(target));
+      if (w > 30 && w < dur - 30) sub.push(w);
+    }
+  }
+  const part = sub.filter((f) => frame >= f).length;
+  const tight = part % 2 === 1 ? 1.15 : 1;
+  const subPunch = sub.length && part ? interpolate(frame, [sub[part - 1], sub[part - 1] + 4], [1.04, 1], clamp) : 1;
   return (
     <AbsoluteFill style={{ background: '#000' }}>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
-      <AbsoluteFill style={{ transform: `scale(${punch})` }}>
+      <AbsoluteFill style={{ transform: `scale(${punch * tight * subPunch})`, transformOrigin: '50% 38%' }}>
         {sh.clip
           ? <OffthreadVideo src={staticFile(sh.clip)} muted={!sh.dur} volume={a.narr ? 0.35 : 1} playbackRate={sh.dur ? 1 : Math.min(1, 148 / dur)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : sh.img ? <Still src={sh.img} dur={dur} i={i} /> : null}

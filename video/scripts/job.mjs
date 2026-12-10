@@ -200,6 +200,8 @@ try {
       else { execFileSync('python3', [path.join(ROOT, 'scripts', 'music.py'), String(total), path.join(PUB, 'music.wav'), String(seed)], { stdio: 'inherit' }); music = 'music.wav'; }
     } catch (e) { console.error('musica falhou', e.message); }
   }
+  // pausa de 1 s parada no CTA final (motion e mascote): tempo para ler a palavra e comentar
+  if (!story && audio.length) audio[audio.length - 1] = { ...audio[audio.length - 1], duration: audio[audio.length - 1].duration + 1 };
   const inputProps = { script: job.script, brand: job.brand, audio, music };
   console.log('bundling...');
   const serveUrl = await bundle({ entryPoint: path.join(ROOT, 'src', 'index.jsx'), publicDir: PUB });
@@ -217,6 +219,15 @@ try {
   console.log(`ok ${OUT} ${(size / 1e6).toFixed(1)} MB`);
   const wf = path.join(PUB, 'warnings.json');
   const warns = [...(fs.existsSync(wf) ? JSON.parse(fs.readFileSync(wf, 'utf8')) : []), ...imgWarns];
+  // folha 4x3 de quadros pra revisão de qualidade no bot (só se o bot pedir: job.qa)
+  if (jobUrl && job.qa) {
+    try {
+      const dur = composition.durationInFrames / 30;
+      const sheetFile = path.join(PUB, 'qa-sheet.jpg');
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', OUT, '-vf', `fps=12/${dur.toFixed(2)},scale=240:-2,tile=4x3`, '-frames:v', '1', '-q:v', '4', sheetFile]);
+      await send(`${jobUrl}&sheet=1`, fs.readFileSync(sheetFile), 'image/jpeg');
+    } catch (e) { console.error('folha qa falhou', e.message); }
+  }
   if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
 } catch (e) {
   console.error(e);

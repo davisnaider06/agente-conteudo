@@ -160,11 +160,7 @@ IMAGENS (fundo da cena, com zoom lento):
 - prompt: descrição EM INGLÊS de 15 a 30 palavras para gerar a imagem: assunto, ambiente, luz, estilo ("cinematic photo", "3D render"). Vertical, sem texto, sem logos, sem pessoas famosas, sem marcas. Sempre preencha.
 - A imagem mostra EXATAMENTE a situação da fala daquela cena (quem vê sem som entende). Nada genérico ou decorativo sem relação com a frase.
 
-VISUAL (look): escolha a identidade visual DESTE reel de acordo com o tema e a emoção, variando entre vídeos (nada de usar sempre azul/escuro).
-- palette: neon_roxo (tecnologia, futuro), por_do_sol (inspiração, conquista), verde_menta (dinheiro, crescimento, saúde), vermelho_forte (alerta, erro, urgência), creme_laranja (claro, editorial, didático), preto_amarelo (impacto, aviso, polêmica), rosa_choque (jovem, criativo, viral), oceano_profundo (calma, confiança), terra_quente (humano, artesanal, história), branco_minimal (limpo, premium), vinho_dourado (luxo, exclusivo), lima_eletrico (energia, esporte, ousado).
-- background: aurora (manchas de luz em movimento), grade (piso em perspectiva estilo retrô), ondas (faixas ondulando), holofote (feixe de luz de palco), pontos (padrão de pontos), papel (textura clara de papel), raios (raios girando, estilo HQ).
-- font: a fonte dos títulos, combinando com o clima. mascot: true só se um personagem robô combinar com o tema.
-TEMA SORTEADO PARA VARIAR: {{SEED}}
+VISUAL (look): o visual é FIXO (creme aprovado, aplicado no render). Preencha look sempre com palette "creme_laranja", background "pontos", font "Outfit", mascot true. Não gaste texto escolhendo cor.
 
 LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
 
@@ -175,7 +171,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Reel) },
     messages: [{ role: 'user', content:
-      `${GUIDE.replace('{{COPY}}', COPY).replace('{{SEED}}', `prefira a paleta ${PALETTES[Math.floor(Math.random() * PALETTES.length)]} se combinar com o tema; senão escolha outra que não seja a do último vídeo`)}\n\nMARCA:\n${brandJson}\n\n` +
+      `${GUIDE.replace('{{COPY}}', COPY)}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
         : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) + viralBlock(clientId) }],
@@ -327,8 +323,6 @@ CAMPOS DE CADA CENA:
   - camadas: items = 3 a 4 palavras empilhadas (ex.: ["GANCHO","RITMO","CORES","CORTES"])
   - celular: value = texto curto na tela do celular (ex.: "MEU TEXTO")
   - cta: value = a PALAVRA do CTA, items = [@ da marca]
-  - estrelas: selo de estrelas do GitHub contando, value = número (ex.: "300000"), items = [nome do repo]
-  - repo: cartão de repositório do GitHub, value = "dono/nome", items = [descrição curta, estrelas ex. "128k", linguagem ex. "TypeScript"]
   - mais: explosão de ícones "+" e emojis subindo, value = texto curto do ganho (ex.: "+10h/semana"), items = 3 a 5 emojis
   - grafico: gráfico de linha subindo, value = variação (ex.: "+340%"), items = [rótulo]
   - bonecos: vários mascotes pequenos trabalhando juntos (time), value = "", items = 2 a 4 tarefas (ex.: ["PESQUISA","ESCREVE","TESTA"])

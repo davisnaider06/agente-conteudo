@@ -291,7 +291,7 @@ function Hook({ s, brand }) {
   const hiWords = (s.highlight || '').toLowerCase().split(' ');
   return (
     <div style={{ position: 'absolute', top: 220, left: 52, right: 52 }}>
-      <div style={{ opacity: pop(frame, fps), marginBottom: 34 }}><Tag brand={brand}>{s.tag || brand.name}</Tag></div>
+      <div style={{ opacity: pop(frame, fps, 15), marginBottom: 34 }}><Tag brand={brand}>{s.tag || brand.name}</Tag></div>
       <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 84, lineHeight: 1.02, color: c.light, letterSpacing: -1.5 }}>
         {words.map((w, i) => {
           const p = pop(frame, fps, 4 + i * 3);
@@ -360,9 +360,9 @@ function Stat({ s, brand, dur }) {
           <circle cx="250" cy="250" r={R} stroke={`${c.light}14`} strokeWidth="14" fill="none" />
           <circle cx="250" cy="250" r={R} stroke={c.accent} strokeWidth="14" fill="none" strokeLinecap="round" strokeDasharray={L} strokeDashoffset={L * (1 - pct * k)} style={{ filter: `drop-shadow(0 0 12px ${c.accent})` }} />
         </svg>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: f.display, fontWeight: 700, fontSize: num.length > 5 ? 120 : 170, color: c.light, letterSpacing: -4, transform: `scale(${1 + (frame > end && frame < end + 8 ? 0.06 : 0)})` }}>{num}</div>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: f.display, fontWeight: 700, fontSize: num.length > 5 ? 120 : 170, color: c.light, letterSpacing: -4, transform: `scale(${interpolate(frame, [0, 4, 8, end, end + 5, end + 14], [1, 0.92, 1, 1, 1.11, 1], clamp)})` }}>{num}</div>
       </div>
-      <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 44, color: c.light, lineHeight: 1.15, padding: '0 50px', marginTop: -20, opacity: pop(frame, fps, 14) }}><Hi text={s.heading} hi={s.highlight} color={c.accent} /></div>
+      <div style={{ fontFamily: f.display, fontWeight: 700, fontSize: 44, color: c.light, lineHeight: 1.15, padding: '0 50px', marginTop: -20, opacity: pop(frame, fps, 18) }}><Hi text={s.heading} hi={s.highlight} color={c.accent} /></div>
       {s.items[0] ? <div style={{ fontFamily: f.mono, fontSize: 20, color: c.muted, marginTop: 14, opacity: pop(frame, fps, 30) }}>{s.items[0]}</div> : null}
       <Sfx at={end} name="ding" volume={0.35} />
     </div>

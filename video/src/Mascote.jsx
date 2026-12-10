@@ -55,7 +55,7 @@ function WordPlate({ words, pal }) {
   const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 10, mass: 0.4 } });
   const txt = w.text.replace(/[.,!?;:"“”…]/g, '');
   return (
-    <div style={{ position: 'absolute', bottom: 210, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
+    <div style={{ position: 'absolute', bottom: 290, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
       <div style={{ background: pal[0], color: pal[1], fontFamily: '"Rubik"', fontWeight: 900, fontSize: 50, padding: '6px 22px 10px', borderRadius: 12,
         border: '3px solid rgba(255,255,255,0.18)', boxShadow: '0 7px 0 rgba(0,0,0,0.45)', transform: `translateY(${(1 - s) * 30}px) scale(${0.7 + s * 0.3})` }}>{txt}</div>
     </div>
@@ -92,7 +92,7 @@ function CutoutCaption({ words }) {
   if (i < 0) return null;
   const g0 = Math.floor(i / 3) * 3; const group = words.slice(g0, g0 + 3);
   return (
-    <div style={{ position: 'absolute', bottom: 230, left: 30, right: 30, display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+    <div style={{ position: 'absolute', bottom: 300, left: 30, right: 30, display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
       {group.map((w, k) => {
         const on = g0 + k === i; const seen = g0 + k <= i;
         const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 11, mass: 0.4 } });
