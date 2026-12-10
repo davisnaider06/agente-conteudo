@@ -34,7 +34,10 @@ segments = []
 try:
     from faster_whisper import WhisperModel
     model = WhisperModel(os.environ.get("WHISPER_MODEL", "small"), device="cpu", compute_type="int8")
-    segs, _ = model.transcribe(video, language="pt", vad_filter=True)
+    import numpy as np  # áudio decodificado pelo ffmpeg (evita o PyAV, que muda de API entre versões)
+    pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", video, "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+    audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768.0
+    segs, _ = model.transcribe(audio, language="pt", vad_filter=True)
     segments = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
 except Exception as e:  # sem fala ou falha: segue só com a imagem
     print("whisper:", e, file=sys.stderr)

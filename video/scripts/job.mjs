@@ -110,7 +110,14 @@ try {
     : !story ? job
     : veo ? { ...job, script: { scenes: narrIdx.map((i) => ({ narration: job.script.shots[i].line, tail: 0.3 })) } }
     : { ...job, script: { scenes: storyTtsScenes(job.script) } };
-  if (veo) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.line); }); // ajustado depois para o narrador
+  if (veo) {
+    job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.line); }); // ajustado depois para o narrador
+    // história com duração mínima (padrão 60 s): alonga os clipes mais curtos (4 -> 6 -> 8 s) até chegar lá
+    const min = job.script.minSeconds || 0;
+    const total = () => job.script.shots.reduce((a, sh) => a + sh.dur, 0);
+    for (const step of [6, 8]) for (const sh of job.script.shots) if (total() < min && sh.dur < step) sh.dur = step;
+    if (min) console.log(`história: ${job.script.shots.length} cortes, ${total()} s`);
+  }
   const jobFile = path.join(ROOT, 'job.json');
   fs.writeFileSync(jobFile, JSON.stringify(ttsJob));
   // imagens/clipes do fal rodam em paralelo com a narração
