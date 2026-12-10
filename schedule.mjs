@@ -30,3 +30,13 @@ export function fmtSlot(ms) {
 }
 
 export const parseTime = (s) => (/^([01]?\d|2[0-3])(:[0-5]\d)?h?$/i.test(s || '') ? (() => { const [h, m = '00'] = s.replace(/h$/i, '').split(':'); return `${h.padStart(2, '0')}:${m}`; })() : null);
+
+export const STYLES = ['historia', 'mascote', 'tech', 'creme', 'motion'];
+/** Estilo do post no horário slot quando o plano alterna estilos (plan.styles). Fixo por dia: 3x + [historia, tech, mascote] = seg história, qua motion, sex mascote. */
+export function styleForSlot(plan, slot) {
+  const st = plan?.styles, p = PLANS[plan?.freq];
+  if (!st?.length || !p) return null;
+  const n = Math.floor((slot + BRT) / 86400e3); // dias desde 1/1/1970 (quinta)
+  const week = Math.floor((n + 4) / 7), pos = p.days.indexOf(new Date(slot + BRT).getUTCDay());
+  return st[(week * p.days.length + Math.max(pos, 0)) % st.length];
+}

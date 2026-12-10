@@ -11,7 +11,7 @@ import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
-import { PLANS, nextSlot, fmtSlot, parseTime } from './schedule.mjs';
+import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot } from './schedule.mjs';
 import { analyzeViral, viralList, clearVirals, viralText } from './viral.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
@@ -172,7 +172,8 @@ async function produceReel(bot, chatId, client, opts, only) {
   busy.add(key);
   const status = await bot.api.sendMessage(chatId, opts.previous ? '✍️ Ajustando o roteiro...' : `✍️ Escrevendo o roteiro do reel para ${client.name}...`);
   try {
-    const st = kvGet(`style:${client.id}`);
+    // estilo: o da agenda (plano que alterna estilos) > o do reel que está sendo ajustado > o padrão do cliente (/estilo)
+    const st = opts.style ?? opts.previous?.style ?? kvGet(`style:${client.id}`);
     const kind = opts.previous?.kind ?? (st === 'historia' ? 'historia' : st === 'mascote' ? 'mascote' : 'motion');
     const reel = await (kind === 'historia' ? generateStoryScript : kind === 'mascote' ? generateMascotScript : generateReelScript)({
       mascot: kvGet(`mascot:${client.id}`) || null,
@@ -183,7 +184,7 @@ async function produceReel(bot, chatId, client, opts, only) {
     if (!opts.previous && !isAdmin(chatId) && !opts.slot) countPost(client.id);
     if (cur?.videoUrl) deleteFiles(`${client.id}/${cur.id}/`).catch(() => {});
     const slot = opts.slot ?? opts.previous?.slot ?? null, idea = opts.idea ?? opts.previous?.idea ?? null;
-    state.reels[client.id] = { ...reel, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
+    state.reels[client.id] = { ...reel, style: st || null, chatId, only, status: 'script', slot, idea, adjusts: opts.previous ? (opts.previous.adjusts ?? 0) + 1 : 0 };
     save();
     await sendReelScript(bot, chatId, client, state.reels[client.id]);
     if (isAdmin(chatId)) await bot.api.sendMessage(chatId, `💰 roteiro: US$ ${reel.costUsd.toFixed(3)}`);
@@ -412,7 +413,7 @@ async function ensureResearch(c, force = false) {
   return res;
 }
 
-async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only } = {}) {
+async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only, style } = {}) {
   let idea = null;
   try {
     const r = await ensureResearch(c);
@@ -426,7 +427,7 @@ async function nextIdeaReel(c, { slot, replaceSlot, chatId, bot, only } = {}) {
   const s = replaceSlot ?? slot;
   const b = bot ?? botFor(ownBotOf(c));
   const theme = idea ? `${idea.theme}. Gancho: ${idea.hook}. Formato: ${idea.format}` : '';
-  return produceReel(b, chatId ?? chatOf(c), c, { theme, slot: s, idea }, only ?? ownBotOf(c));
+  return produceReel(b, chatId ?? chatOf(c), c, { theme, slot: s, idea, style: style ?? styleForSlot(planOf(c), s) ?? undefined }, only ?? ownBotOf(c));
 }
 
 async function agendaTick() {
@@ -472,7 +473,7 @@ function agendaStatus() {
     const plan = planOf(c), reel = state.reels[c.id], ig = igOf(c);
     const next = plan?.active && PLANS[plan.freq] ? nextSlot(plan, Math.max(Date.now() - 60e3, state.doneSlots[c.id] ?? 0)) : null;
     return [`• ${c.id} (${c.name})`,
-      `plano: ${plan?.active ? `${plan.freq} ${plan.time}` : 'desligado'}`,
+      `plano: ${plan?.active ? `${plan.freq} ${plan.time}${plan.styles?.length ? ` (${plan.styles.join(' > ')})` : ''}` : 'desligado'}`,
       `IG: ${ig.igUserId && ig.token ? 'ok' : 'SEM INSTAGRAM'}`,
       `marca: ${hasBrand(c) ? 'ok' : 'SEM CADASTRO'}`,
       `estilo: ${kvGet(`style:${c.id}`) || 'tech'}`,
@@ -502,7 +503,7 @@ async function handleReelJob(req, res) {
         : reel.kind === 'mascote'
         ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
-      brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech', look: reel.look || null },
+      brand: { ...brandForVideo(c.brand), style: ['tech', 'creme'].includes(reel.style) ? reel.style : ['tech', 'creme'].includes(kvGet(`style:${c.id}`)) ? kvGet(`style:${c.id}`) : 'tech', look: reel.look || null },
       clientId: c.id,
       brandId: c.brand,
       tts: voiceFor(c),
@@ -696,16 +697,20 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   bot.command('plano', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
-    const [freq, time] = ctx.match.trim().toLowerCase().split(/\s+/);
+    const [freq, time, ...rest] = ctx.match.trim().toLowerCase().split(/[\s,]+/);
+    const styles = rest.map((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).filter(Boolean);
+    if (styles.some((x) => !STYLES.includes(x))) return ctx.reply(`Estilo inválido. Use: ${STYLES.join(', ')} (ex.: /plano 3x 12:00 historia motion mascote)`);
     const cur = planOf(c);
-    if (!freq) return ctx.reply(`Plano de ${c.name}: ${cur?.active ? `${PLANS[cur.freq].label} às ${cur.time}` : 'desligado'}\n\n/plano diario 12:00\n/plano 3x 12:00 (seg, qua, sex)\n/plano semanal 12:00 (terça)\n/plano off\n\nO roteiro chega ${LEAD_H}h antes de cada horário para aprovação.`);
+    if (!freq) return ctx.reply(`Plano de ${c.name}: ${cur?.active ? `${PLANS[cur.freq].label} às ${cur.time}` : 'desligado'}\n\n/plano diario 12:00\n/plano 3x 12:00 (seg, qua, sex)\n/plano semanal 12:00 (terça)\n/plano 3x 12:00 historia motion mascote (alterna estilos: seg, qua, sex)\n/plano off\n\nO roteiro chega ${LEAD_H}h antes de cada horário para aprovação.`);
     if (freq === 'off') { kvSet(`plan:${c.id}`, { ...(cur || {}), active: false }); return ctx.reply(`⏸️ Agenda de ${c.name} desligada.`); }
     if (!PLANS[freq]) return ctx.reply('Use: diario, 3x ou semanal (ex.: /plano 3x 12:00)');
     const t = time ? parseTime(time) : (cur?.time || '12:00');
     if (!t) return ctx.reply('Horário inválido. Ex.: 12:00 ou 18:30');
-    kvSet(`plan:${c.id}`, { freq, time: t, active: true });
-    const next = nextSlot({ freq, time: t }, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
-    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. O roteiro chega ${LEAD_H}h antes para aprovação.`);
+    const plan = { freq, time: t, active: true, ...(styles.length ? { styles } : {}) };
+    kvSet(`plan:${c.id}`, plan);
+    const next = nextSlot(plan, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
+    const rot = styles.length ? `\nEstilos alternados: ${[0, 1, 2].map((i) => { let s = next; for (let k = 0; k < i; k++) s = nextSlot(plan, s); return `${fmtSlot(s).split(' às ')[0]} ${styleForSlot(plan, s)}`; }).join(', ')}` : '';
+    ctx.reply(`📅 ${c.name}: ${PLANS[freq].label} às ${t} (Brasília).\nPróximo post: ${fmtSlot(next)}. O roteiro chega ${LEAD_H}h antes para aprovação.${rot}${hasBrand(c) ? '' : '\n⚠️ Essa marca ainda não tem cadastro (dados da marca), sem isso a agenda não consegue escrever o roteiro.'}`);
     tickSoon();
   });
 
