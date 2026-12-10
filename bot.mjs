@@ -416,6 +416,21 @@ async function agendaTick() {
     }
   }
 }
+// resumo da agenda de todos os clientes (log no boot e comando /agenda do admin)
+function agendaStatus() {
+  return clients.map((c) => {
+    const plan = planOf(c), reel = state.reels[c.id], ig = igOf(c);
+    const next = plan?.active && PLANS[plan.freq] ? nextSlot(plan, Math.max(Date.now() - 60e3, state.doneSlots[c.id] ?? 0)) : null;
+    return [`• ${c.id} (${c.name})`,
+      `plano: ${plan?.active ? `${plan.freq} ${plan.time}` : 'desligado'}`,
+      `IG: ${ig.igUserId && ig.token ? 'ok' : 'SEM INSTAGRAM'}`,
+      `marca: ${hasBrand(c) ? 'ok' : 'SEM CADASTRO'}`,
+      `estilo: ${kvGet(`style:${c.id}`) || 'tech'}`,
+      `chat: ${(c.telegram_chat_ids || [])[0] ? 'cliente' : 'admin'}`,
+      reel ? `agora: ${reel.status}${reel.slot ? ` p/ ${fmtSlot(reel.slot)}` : ''}` : '',
+      next && !reel?.slot ? `próximo: ${fmtSlot(next)}` : ''].filter(Boolean).join(' | ');
+  }).join('\n');
+}
 let lastTick = 0;
 const tickSoon = () => { if (Date.now() - lastTick < 60e3) return; lastTick = Date.now(); agendaTick().catch((e) => console.error('agendaTick', e)); };
 
@@ -638,6 +653,11 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     finally { ctx.api.deleteMessage(ctx.chat.id, st.message_id).catch(() => {}); }
   });
 
+  bot.command('agenda', (ctx) => {
+    if (!isAdmin(ctx.chat.id)) return;
+    ctx.reply(`📅 Agenda de todos os clientes\n\n${agendaStatus()}\n\nPara ligar: /cliente <id> e depois /plano 3x 12:00`);
+  });
+
   bot.command('agendados', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return;
@@ -778,6 +798,7 @@ setInterval(() => {
 // agenda: roda a cada 5 min enquanto o servidor está acordado (o /cron acorda ele de hora em hora)
 setInterval(tickSoon, 5 * 60 * 1000);
 setTimeout(tickSoon, 30e3);
+console.log('Agenda:\n' + agendaStatus());
 
 // renova tokens do Instagram (duram 60 dias) uma vez por dia
 setInterval(() => refreshTokens(loadTenants()).then(reloadClients), 24 * 3600 * 1000);
