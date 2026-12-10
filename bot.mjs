@@ -12,6 +12,7 @@ import { generateCarousel } from './pipeline.mjs';
 import { publishCarousel, publishReel, recentPerformance } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, nextSlot, fmtSlot, parseTime } from './schedule.mjs';
+import { analyzeViral, viralList, clearVirals, viralText } from './viral.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
@@ -41,6 +42,7 @@ for (const k of kvKeys('brand:')) {
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
 state.reels ??= {};
 state.voiceJobs ??= {};
+state.viralJobs ??= {}; // análise de viral em andamento (token -> chat, arquivo ou link)
 state.doneSlots ??= {}; // último horário da agenda já resolvido (postado, pulado ou descartado) por cliente // comparação de vozes em andamento (token -> chat) // reel em andamento por cliente: roteiro -> render -> postagem
 const save = () => kvSet('state', state);
 const busy = new Set();
@@ -341,6 +343,54 @@ async function handleVoiceJob(req, res) {
   return true;
 }
 
+// ---------- análise de reels virais (molde de roteiro) ----------
+// O vídeo vai para o GitHub Actions (transcrição com Whisper + quadros); a análise roda aqui com o Claude.
+async function startViral(bot, chatId, c, only, { fileId = null, link = null }) {
+  if (!PUBLIC_URL) return bot.api.sendMessage(chatId, 'Falta PUBLIC_URL no servidor.');
+  const token = newJobToken();
+  state.viralJobs[token] = { chatId, only, clientId: c.id, fileId, link, startedAt: Date.now() }; save();
+  await dispatchRender(`${PUBLIC_URL}/reel/viral/${token}?t=${token}`);
+  await bot.api.sendMessage(chatId, '🔎 Analisando o viral: transcrevendo a fala e olhando os cortes. Chega em 2 a 4 minutos.');
+}
+
+async function handleViralJob(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const m = u.pathname.match(/^\/reel\/viral\/([^/]+)(\/video)?$/);
+  if (!m) return false;
+  const job = state.viralJobs[m[1]];
+  if (!job || u.searchParams.get('t') !== m[1]) { res.statusCode = 404; res.end('job not found'); return true; }
+  const bot = botFor(job.only);
+  if (req.method === 'GET' && m[2]) { // o Actions baixa o vídeo por aqui (o token do bot não sai do servidor)
+    const f = await bot.api.getFile(job.fileId);
+    const r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
+    if (!r.ok) { res.statusCode = 502; res.end('telegram'); return true; }
+    res.writeHead(200, { 'content-type': 'video/mp4' });
+    res.end(Buffer.from(await r.arrayBuffer()));
+    return true;
+  }
+  if (req.method === 'GET') {
+    const video = job.fileId ? `${PUBLIC_URL}/reel/viral/${m[1]}/video?t=${m[1]}` : job.link;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ mode: 'viral', video, link: !job.fileId }));
+    return true;
+  }
+  const chunks = []; let size = 0;
+  for await (const ch of req) { size += ch.length; if (size > 15e6) { res.statusCode = 413; res.end(); return true; } chunks.push(ch); }
+  res.end('ok');
+  delete state.viralJobs[m[1]]; save();
+  const body = Buffer.concat(chunks).toString();
+  if (u.searchParams.get('fail')) return bot.api.sendMessage(job.chatId, `❌ Não consegui analisar o vídeo: ${body.slice(0, 300)}`).catch(() => {}), true;
+  try {
+    const data = JSON.parse(body);
+    const { v, costUsd } = await analyzeViral({ clientId: job.clientId, source: job.link, ...data });
+    await bot.api.sendMessage(job.chatId, `${viralText(v)}\n\n(custo ~US$ ${costUsd})`);
+  } catch (e) {
+    console.error('viral', e);
+    await bot.api.sendMessage(job.chatId, `❌ A análise falhou: ${e.message.slice(0, 200)}`).catch(() => {});
+  }
+  return true;
+}
+
 // ---------- agenda por plano ----------
 // kv plan:<id> = { freq: diario|3x|semanal, time: 'HH:MM', active }, research:<id> = pesquisa do nicho, competitors:<id> = [@...]
 const LEAD_H = Number(process.env.AGENDA_LEAD_HOURS ?? 20); // quantas horas antes do horário o roteiro é enviado
@@ -596,6 +646,32 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     awaitingClone.set(ctx.chat.id, Date.now() + 10 * 60e3);
     ctx.reply(`🎙️ Agora grave ou envie o áudio (20 a 60s, só a voz, sem música) e eu clono para ${c.name}.`);
   });
+  // /viral -> manda um reel que bombou (arquivo de vídeo ou link) e ele vira molde de roteiro; /virais lista; /virais limpar apaga
+  const awaitingViral = new Map(); // chatId -> expira em
+  bot.command('viral', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c) return;
+    const link = ctx.match.trim().match(/https?:\/\/\S+/)?.[0];
+    if (link) return startViral(bot, ctx.chat.id, c, only, { link }).catch((e) => ctx.reply(`❌ ${e.message}`));
+    awaitingViral.set(ctx.chat.id, Date.now() + 10 * 60e3);
+    ctx.reply('🔥 Me manda o reel que viralizou (o arquivo de vídeo, até 20 MB) ou o link dele. Eu tiro o gancho, a estrutura e os re-ganchos, e os próximos roteiros copiam o formato.');
+  });
+  bot.command('virais', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c) return;
+    if (/limpar/i.test(ctx.match)) { clearVirals(c.id); return ctx.reply('🗑️ Moldes apagados.'); }
+    const list = viralList(c.id);
+    ctx.reply(list.length ? `Moldes de viral de ${c.name} (os 3 primeiros entram nos roteiros):\n\n${list.map((v, i) => `${i + 1}. ${v.topic}\n   Gancho: ${v.hook_formula}`).join('\n')}\n\n/viral para adicionar, /virais limpar para apagar.` : 'Nenhum viral analisado ainda. Mande /viral e depois o vídeo.');
+  });
+  bot.on(['message:video', 'message:document'], async (ctx, next) => {
+    const c = clientFor(ctx.chat.id, only);
+    const file = ctx.message.video || (ctx.message.document?.mime_type?.startsWith('video/') ? ctx.message.document : null);
+    const waiting = (awaitingViral.get(ctx.chat.id) ?? 0) > Date.now();
+    if (!c || !file || !(waiting || /\/?viral/i.test(ctx.message.caption || ''))) return next();
+    awaitingViral.delete(ctx.chat.id);
+    if (file.file_size > 20e6) return ctx.reply('Esse vídeo passa de 20 MB (limite do Telegram para bots). Mande uma versão menor ou o link.');
+    return startViral(bot, ctx.chat.id, c, only, { fileId: file.file_id }).catch((e) => ctx.reply(`❌ ${e.message}`));
+  });
   bot.on(['message:voice', 'message:audio', 'message:document'], async (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
@@ -825,6 +901,7 @@ http.createServer(async (req, res) => {
   try {
     if ((req.url || '').startsWith('/reel/job/') && await handleReelJob(req, res)) return;
     if ((req.url || '').startsWith('/reel/voices/') && await handleVoiceJob(req, res)) return;
+    if ((req.url || '').startsWith('/reel/viral/') && await handleViralJob(req, res)) return;
   }
   catch (e) { console.error('reel job', e); if (!res.headersSent) { res.statusCode = 500; return res.end('erro'); } return; }
   // imagens guardadas no banco (o Instagram baixa daqui)

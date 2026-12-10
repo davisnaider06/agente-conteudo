@@ -47,6 +47,20 @@ async function getJob() {
 
 try {
   const job = await getJob();
+  if (job.mode === 'viral') {
+    // análise de viral: transcrição + cortes + quadros; o Claude analisa no servidor
+    try {
+      execFileSync('pip', ['install', '-q', 'faster-whisper==1.1.1', 'yt-dlp'], { stdio: 'inherit' });
+      const out = path.join(ROOT, 'out', 'viral.json');
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      execFileSync('python3', [path.join(ROOT, 'scripts', 'viral.py'), job.video, out, job.link ? 'link' : 'file'], { stdio: 'inherit' });
+      if (jobUrl) await send(jobUrl, fs.readFileSync(out), 'application/json');
+    } catch (e) {
+      if (jobUrl) await send(`${jobUrl}&fail=1`, String(e.message || e).slice(0, 500), 'text/plain');
+      throw e;
+    }
+    process.exit(0);
+  }
   if (job.mode === 'voices') {
     // comparação de vozes: mesma frase em cada provedor, devolve um mp3 por vez
     const dir = path.join(ROOT, 'out', 'samples');

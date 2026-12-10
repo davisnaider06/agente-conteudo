@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeApi, check } from './pipeline.mjs';
 import { brandDir } from './paths.mjs';
+import { viralBlock } from './viral.mjs';
 
 const MODEL = process.env.REEL_MODEL || 'claude-sonnet-5-5'; // ~US$ 0,03 por roteiro; Haiku sai por menos de 1 centavo mas escreve pior
 
@@ -164,7 +165,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
       `${GUIDE.replace('{{COPY}}', COPY).replace('{{SEED}}', `prefira a paleta ${PALETTES[Math.floor(Math.random() * PALETTES.length)]} se combinar com o tema; senão escolha outra que não seja a do último vídeo`)}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) + viralBlock(clientId) }],
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
@@ -321,7 +322,7 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
       `${guide}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) + viralBlock(clientId) }],
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');

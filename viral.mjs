@@ -1,0 +1,72 @@
+// Análise de reels virais: o GitHub Actions transcreve o vídeo (Whisper) e manda transcrição + quadros;
+// aqui o Claude extrai gancho, estrutura, re-ganchos e CTA, e salva um MOLDE de roteiro por cliente (kv viral:<id>).
+// Os geradores de roteiro (reel.mjs) copiam a estrutura desses moldes, trocando o conteúdo pelo tema.
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { z } from 'zod';
+import { makeApi, check } from './pipeline.mjs';
+import { kvGet, kvSet } from './kv.mjs';
+
+const MODEL = process.env.VIRAL_MODEL || 'claude-sonnet-5-5';
+const MAX = 8; // moldes guardados por cliente
+
+const Viral = z.object({
+  topic: z.string(),
+  hook: z.string(),
+  hook_type: z.string(),
+  hook_formula: z.string(),
+  structure: z.array(z.object({ block: z.string(), seconds: z.string(), what: z.string() })),
+  rehooks: z.array(z.string()),
+  cta: z.string(),
+  pace: z.string(),
+  visual: z.string(),
+  why_works: z.string(),
+  template: z.string(),
+});
+
+export async function analyzeViral({ clientId, source, transcript, segments = [], sheet, duration, cuts }) {
+  const api = makeApi(clientId);
+  const timed = segments.length
+    ? segments.map((s) => `[${s.start.toFixed(1)}s] ${s.text.trim()}`).join('\n')
+    : transcript;
+  const content = [];
+  if (sheet) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: sheet } });
+  content.push({ type: 'text', text:
+    `Você analisa reels VIRAIS para copiar o que funciona. Acima: quadros do vídeo em ordem (esquerda para direita, de cima para baixo, um a cada ~${Math.max(1, Math.round((duration || 30) / 16))}s).\n` +
+    `Duração: ${Math.round(duration || 0)}s. Cortes de cena detectados: ${cuts ?? '?'} (≈ ${(duration && cuts ? (duration / Math.max(cuts, 1)).toFixed(1) : '?')}s por corte).\n\nFALA (transcrição com tempo):\n${timed || '(sem fala)'}\n\n` +
+    `Extraia (pt-BR):\n- topic: o assunto em 1 linha.\n- hook: a primeira fala EXATA (e o texto na tela, se houver).\n- hook_type: o tipo (resultado com número, contraste, erro, segredo, pergunta, prova...).\n` +
+    `- hook_formula: o gancho como fórmula reutilizável com lacunas, ex.: "O [ferramenta] me fez [resultado] em [prazo]".\n` +
+    `- structure: os blocos em ordem (gancho, tensão, passos, virada, prova, CTA...) com o trecho de tempo e o que acontece (fala + imagem).\n` +
+    `- rehooks: as frases que reabrem a curiosidade no meio, exatas.\n- cta: a chamada final exata e o que promete.\n` +
+    `- pace: ritmo (segundos por corte, palavras por frase, como a legenda aparece).\n- visual: como a imagem acompanha a fala (o que aparece quando cada coisa é dita).\n` +
+    `- why_works: por que prende, em 2 a 3 linhas.\n- template: um MOLDE de roteiro com lacunas [ASSIM], cena por cena, que dá para reaplicar a qualquer tema mantendo ganchos, re-ganchos e ritmo.` });
+  const msg = await api.parse({
+    model: MODEL, max_tokens: 8000, output_config: { effort: 'medium', format: zodOutputFormat(Viral) },
+    messages: [{ role: 'user', content }],
+  });
+  check(msg, 'análise de viral');
+  if (!msg.parsed_output) throw new Error('análise de viral: saída não validou no schema');
+  const v = { ...msg.parsed_output, source: source || 'vídeo enviado', at: Date.now(), duration: Math.round(duration || 0) };
+  const list = kvGet(`viral:${clientId}`, []);
+  list.unshift(v);
+  kvSet(`viral:${clientId}`, list.slice(0, MAX));
+  return { v, costUsd: Number(api.ctx.spent.toFixed(4)) };
+}
+
+export const viralList = (clientId) => kvGet(`viral:${clientId}`, []);
+export function clearVirals(clientId) { kvSet(`viral:${clientId}`, []); }
+
+/** Bloco que entra no prompt dos roteiros: os moldes mais recentes do cliente. */
+export function viralBlock(clientId) {
+  const list = viralList(clientId).slice(0, 3);
+  if (!list.length) return '';
+  return `\n\nREELS VIRAIS DO NICHO (analisados de vídeos reais que bombaram). COPIE o formato: escolha o molde que melhor serve ao tema e siga o MESMO tipo de gancho, a MESMA ordem de blocos, os MESMOS tipos de re-gancho e o MESMO estilo de CTA, trocando só o conteúdo pelo tema pedido:\n` +
+    list.map((v, i) => `--- MOLDE ${i + 1} (${v.topic}, ${v.duration}s) ---\nGancho original: "${v.hook}" | fórmula: ${v.hook_formula}\nBlocos: ${v.structure.map((s) => `${s.block} (${s.seconds}): ${s.what}`).join(' → ')}\nRe-ganchos: ${v.rehooks.join(' | ')}\nCTA: ${v.cta}\nRitmo: ${v.pace}\nImagem x fala: ${v.visual}\nMolde:\n${v.template}`).join('\n\n');
+}
+
+export function viralText(v) {
+  return `🔥 VIRAL ANALISADO: ${v.topic} (${v.duration}s)\n\n` +
+    `🎣 Gancho: "${v.hook}"\nTipo: ${v.hook_type}\nFórmula: ${v.hook_formula}\n\n` +
+    `🧱 Estrutura:\n${v.structure.map((s) => `• ${s.block} (${s.seconds}): ${s.what}`).join('\n')}\n\n` +
+    `🔁 Re-ganchos: ${v.rehooks.map((r) => `"${r}"`).join(', ') || '-'}\n📣 CTA: ${v.cta}\n⏱️ Ritmo: ${v.pace}\n\n💡 ${v.why_works}\n\n` +
+    `Salvei como molde. Os próximos roteiros vão copiar essa estrutura.`;
+}
