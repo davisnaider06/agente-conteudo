@@ -2,7 +2,7 @@
 // numa plaquinha + elementos gráficos (contador tipo odômetro, barras, camadas, celular, CTA com comentário/seguir/direct).
 // Props: { script, brand, audio, music }
 import { useEffect, useState } from 'react';
-import { World3D } from './World3D.jsx';
+import { World3D, PROPS_3D } from './World3D.jsx';
 import {
   AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, continueRender, delayRender, interpolate, spring, staticFile,
   useCurrentFrame, useVideoConfig, Easing,
@@ -417,10 +417,11 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look, three }) {
       <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 75%, rgba(0,0,0,0.4) 100%)' }} />
       {three ? null : <Ambient pal={pal} />}
       <Sequence from={cf} layout="none">
-      {o.type === 'contador' ? <Counter value={o.value} label={o.items?.[0]} pal={pal} /> : null}
+      {three && PROPS_3D.includes(o.type) ? <><Sfx at={2} name="pop" volume={0.25} /><Sfx at={30} name="ding" volume={0.2} /></> : null}
+      {o.type === 'contador' && !three ? <Counter value={o.value} label={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'barras' ? <Bars items={o.items || []} pal={pal} /> : null}
-      {o.type === 'camadas' ? <Layers items={o.items || []} pal={pal} dur={dur - cf} /> : null}
-      {o.type === 'celular' ? <Phone value={o.value} pal={pal} /> : null}
+      {o.type === 'camadas' && !three ? <Layers items={o.items || []} pal={pal} dur={dur - cf} /> : null}
+      {o.type === 'celular' && !three ? <Phone value={o.value} pal={pal} /> : null}
       {o.type === 'cta' ? <Cta value={o.value} handle={o.items?.[0] || handle} pal={pal} dur={dur - cf} /> : null}
       {o.type === 'estrelas' ? <Stars value={o.value} repo={o.items?.[0]} pal={pal} /> : null}
       {o.type === 'repo' ? <Repo value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
@@ -457,7 +458,11 @@ export function Mascote({ script, brand, audio, music }) {
   return (
     <AbsoluteFill style={{ background: '#000', overflow: 'hidden' }}>
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
-      {script.render3d ? <World3D starts={starts} moods={script.shots.map((sh) => sh.mood)} /> : null}
+      {script.render3d ? <World3D starts={starts} moods={script.shots.map((sh) => sh.mood)} props={script.shots.map((sh, i) => {
+        const o = sh.overlay || {};
+        const cf = Math.min(cueFrame(o.cue, audio[i].words, fps), Math.max(0, durs[i] - 45));
+        return { type: o.type, value: o.value, items: o.items, at: starts[i] + cf, end: starts[i] + durs[i] };
+      })} /> : null}
       {script.shots.map((sh, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
           <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} look={script.look} three={!!script.render3d} />

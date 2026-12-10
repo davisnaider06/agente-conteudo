@@ -5,7 +5,7 @@
 import { useMemo } from 'react';
 import { ThreeCanvas } from '@remotion/three';
 import { useThree } from '@react-three/fiber';
-import { interpolate, useCurrentFrame, useVideoConfig, Easing } from 'remotion';
+import { interpolate, spring, useCurrentFrame, useVideoConfig, Easing } from 'remotion';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -116,6 +116,98 @@ function Workshop() {
   );
 }
 
+
+// ---------- objetos 3D que entram na palavra (como na referência: contador, celular, pilha de camadas) ----------
+const FONT = '"Archivo Black", "Arial Black", sans-serif';
+function useTex(w, h, key, draw) {
+  // textura redesenhada só quando "key" muda (ex.: o número do contador)
+  const t = useMemo(() => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = 4; return x; }, [w, h]);
+  const g = t.image.getContext('2d'); draw(g, w, h); t.needsUpdate = true; void key;
+  return t;
+}
+function Counter3D({ value, label, local, fps }) {
+  const digits = (String(value).replace(/\D/g, '').slice(0, 8) || '0');
+  const target = Number(digits);
+  const p = interpolate(local, [3, 40], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+  const shown = String(Math.round(target * p)).padStart(Math.max(6, digits.length), '0');
+  const face = useTex(512, 256, shown, (g, w, h) => {
+    g.fillStyle = '#111'; g.fillRect(0, 0, w, h);
+    const n = shown.length, cw = (w - 40) / n;
+    for (let k = 0; k < n; k++) {
+      g.fillStyle = '#f4f1ea'; g.fillRect(20 + k * cw + 4, 22, cw - 8, 150);
+      g.fillStyle = '#111'; g.font = `bold 118px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(shown[k], 20 + k * cw + cw / 2, 100);
+    }
+    g.fillStyle = '#fff'; g.font = `bold 40px ${FONT}`; g.fillText(`▶ ${(label || 'VIEWS').toUpperCase()}`, w / 2, 215);
+  });
+  return (
+    <group>
+      <mesh castShadow><boxGeometry args={[2.0, 1.15, 0.6]} /><meshStandardMaterial color="#6d3fd0" roughness={0.5} /></mesh>
+      <mesh position={[0, 0.02, 0.305]}><planeGeometry args={[1.8, 0.9]} /><meshStandardMaterial map={face} roughness={0.6} /></mesh>
+    </group>
+  );
+}
+function Phone3D({ value }) {
+  const screen = useTex(360, 640, value, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#ff3d7f'); gr.addColorStop(0.55, '#ff7a3d'); gr.addColorStop(1, '#ffd23f');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; for (let k = 0; k < 5; k++) { g.save(); g.translate(0, 120 + k * 110); g.rotate(-0.35); g.fillRect(-100, 0, 700, 28); g.restore(); }
+    g.fillStyle = '#111'; g.beginPath(); g.arc(w / 2, h / 2, 70, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(w / 2 - 22, h / 2 - 36); g.lineTo(w / 2 + 38, h / 2); g.lineTo(w / 2 - 22, h / 2 + 36); g.fill();
+    if (value) { g.fillStyle = '#111'; g.beginPath(); g.roundRect(30, 40, 230, 80, 40); g.fill(); g.fillStyle = '#fff'; g.font = `bold 52px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(`🔥 ${value}`, 50, 82); }
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(40, h - 110, 200, 18); g.fillRect(40, h - 80, 140, 14);
+  });
+  const geo = useMemo(() => new RoundedBoxGeometry(1.5, 2.7, 0.14, 3, 0.12), []);
+  return (
+    <group>
+      <mesh geometry={geo} castShadow><meshStandardMaterial color="#121212" roughness={0.35} /></mesh>
+      <mesh position={[0, 0, 0.075]}><planeGeometry args={[1.34, 2.5]} /><meshStandardMaterial map={screen} emissive="#ffffff" emissiveMap={screen} emissiveIntensity={0.35} roughness={0.4} /></mesh>
+    </group>
+  );
+}
+const SLAB = ['#5b3fd6', '#2d55d8', '#e0b52a', '#1d1d24'];
+function Slab({ label, color, k }) {
+  const tex = useTex(512, 128, label, (g, w, h) => {
+    g.fillStyle = color; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.fillRect(24, 22, Math.min(w - 48, 60 + label.length * 34), 84);
+    g.fillStyle = '#111'; g.font = `bold 58px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(label.toUpperCase(), 44, 66);
+  });
+  return (
+    <group rotation={[0.08, k % 2 ? 0.05 : -0.05, 0]}>
+      <mesh castShadow><boxGeometry args={[2.2, 0.16, 1.0]} /><meshStandardMaterial color={color} roughness={0.5} /></mesh>
+      <mesh position={[0, 0, 0.505]}><planeGeometry args={[2.2, 0.55]} /><meshStandardMaterial map={tex} /></mesh>
+    </group>
+  );
+}
+function Layers3D({ items, local, len, fps }) {
+  const list = items.slice(0, 4);
+  return (
+    <group>
+      {list.map((l, k) => {
+        const at = Math.round((k / Math.max(list.length, 1)) * len * 0.7);
+        const s = spring({ frame: local - at, fps, config: { damping: 11, mass: 0.6 } });
+        if (local < at) return null;
+        return <group key={k} position={[0, -k * 0.62 + (1 - s) * 2.5, 0]}><Slab label={l} color={SLAB[k % SLAB.length]} k={k} /></group>;
+      })}
+    </group>
+  );
+}
+export const PROPS_3D = ['contador', 'celular', 'camadas'];
+function Prop({ p, frame, fps, sp }) {
+  if (!p || !PROPS_3D.includes(p.type) || frame < p.at || frame >= p.end) return null;
+  const local = frame - p.at;
+  const s = spring({ frame: local, fps, config: { damping: 12, mass: 0.7 } });
+  const bob = Math.sin(local / 14) * 0.04;
+  // fica ATRÁS e acima do boneco (como na referência), um pouco para o lado
+  const pos = p.type === 'celular' ? [sp[0] + 0.95, 1.5 + bob, sp[1] - 0.9] : p.type === 'contador' ? [sp[0] + 0.2, 2.45 + bob, sp[1] - 1.2] : [sp[0] + 0.3, 2.55 + bob, sp[1] - 1.6];
+  return (
+    <group position={pos} scale={0.2 + s * 0.8} rotation={[0, (1 - s) * -0.6 - 0.12, (1 - s) * 0.2]}>
+      {p.type === 'contador' ? <Counter3D value={p.value} label={p.items?.[0]} local={local} fps={fps} /> : null}
+      {p.type === 'celular' ? <Phone3D value={p.value} /> : null}
+      {p.type === 'camadas' ? <Layers3D items={p.items || []} local={local} len={p.end - p.at} fps={fps} /> : null}
+    </group>
+  );
+}
+
 // ---------- enquadramentos (variam por cena, como na referência) ----------
 const SHOTS = [ // enquadramento vertical: o boneco ocupa ~40-55% da largura, como na referência
   { cam: [0, 2.0, 8.6], look: [0, 0.8, 0] },     // médio de frente
@@ -136,13 +228,15 @@ const POSES = {
 
 const lerp3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
-function Rig({ starts, moods, frame, fps }) {
+function Rig({ starts, moods, props, frame, fps }) {
   // cena atual e progresso da transição (12 quadros de câmera/caminhada)
   let i = 0; while (i < starts.length - 1 && frame >= starts[i + 1]) i++;
   const local = frame - starts[i];
   const k = i === 0 ? 1 : interpolate(local, [0, 12], [0, 1], { ...clamp, easing: ease });
   const prev = Math.max(0, i - 1);
-  const A = SHOTS[prev % SHOTS.length], B = SHOTS[i % SHOTS.length];
+  // cena com objeto 3D usa um enquadramento aberto (o objeto e o boneco cabem juntos)
+  const shotOf = (j) => (PROPS_3D.includes(props?.[j]?.type) ? SHOTS[j % 2 ? 3 : 0] : SHOTS[j % SHOTS.length]);
+  const A = shotOf(prev), B = shotOf(i);
   const drift = local / fps;
   const sp = lerp3(SPOTS[prev % SPOTS.length], SPOTS[i % SPOTS.length], k);
   // a câmera acompanha o boneco (ele nunca sai do quadro) e se aproxima devagar dentro da cena
@@ -156,6 +250,7 @@ function Rig({ starts, moods, frame, fps }) {
   return (
     <>
       <CameraAt pos={cam} look={look} />
+      <Prop p={props?.[i]} frame={frame} fps={fps} sp={SPOTS[i % SPOTS.length]} />
       <group position={[sp[0], 0, sp[1]]} rotation={[0, walking ? (SPOTS[i % SPOTS.length][0] - SPOTS[prev % SPOTS.length][0]) * 0.25 : Math.sin(t * 0.9) * 0.1, waddle]}>
         <Mascot pose={walking ? { ...POSES.normal, hop: 1 } : pose} t={t} blink={blink} />
       </group>
@@ -172,7 +267,7 @@ function CameraAt({ pos, look }) {
   return null;
 }
 
-export function World3D({ starts, moods }) {
+export function World3D({ starts, moods, props }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   return (
@@ -188,7 +283,7 @@ export function World3D({ starts, moods }) {
       <directionalLight position={[2, 4, 5]} intensity={2.2} color="#fff1e6" castShadow shadow-mapSize={[1024, 1024]} shadow-camera-left={-5} shadow-camera-right={5} shadow-camera-top={5} shadow-camera-bottom={-5} />
       <directionalLight position={[-3, 3, -4]} intensity={2.2} color="#a678ff" />
       <Workshop />
-      <Rig starts={starts} moods={moods} frame={frame} fps={fps} />
+      <Rig starts={starts} moods={moods} props={props} frame={frame} fps={fps} />
     </ThreeCanvas>
   );
 }
