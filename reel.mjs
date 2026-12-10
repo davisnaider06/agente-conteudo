@@ -229,6 +229,8 @@ const MascotReel = z.object({
   hooks: z.array(z.string()),
   title: z.string(),
   mascot: z.string(),
+  set: z.string(),
+  look: z.enum(['oficina', 'arcade']),
   palette: z.enum(PALETTES),
   shots: z.array(MShot),
   cta_word: z.string(),
@@ -242,15 +244,15 @@ ESTRUTURA (blocos, cada bloco com o MESMO title em 1 a 3 cenas seguidas). Escolh
 A) Método: gancho com número/resultado -> o segredo (nome da técnica/ferramenta) -> como funciona (2-3 cenas com passos reais) -> resultado com número -> contraste antes x agora -> CTA.
 B) Lista/ranking: gancho "N coisas que..." -> um bloco por item (title = nome real do item; narração = o que faz + um dado) -> o melhor por último -> CTA.
 C) App/solução para uma dor: a dor do dia a dia bem concreta (cena reconhecível, hora, valor) -> a solução (nome real) -> mostrando funcionando (notificação, conversa, recibo) -> o final surpreendente -> CTA.
-Total: 9 a 12 cenas de 2 a 4 segundos, 90 a 130 palavras de narração no total.
+Total: 11 a 12 cenas CURTAS (cortes rápidos de 2 a 3 segundos), 70 a 95 palavras de narração no total, vídeo de 25 a 35 segundos.
 
 {{COPY}}
 
 CAMPOS DE CADA CENA:
-- title: etiqueta do topo, 2 a 4 palavras em CAIXA ALTA (ex.: "VIRALIZEI EM 1 SEMANA", "ENGENHARIA REVERSA").
-- narration: 6 a 14 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
-- image_prompt EM INGLÊS (20 a 40 palavras): o mascote ("the mascot") fazendo algo concreto num cenário 3D de brinquedo (stage with purple lights, workshop with pegboard and tools, shelf with colorful boxes, office desk, city at night...), objetos grandes e simbólicos (giant phone, play button, charts, gears, magnifying glass). NÃO descreva a aparência do mascote. Sem texto escrito na imagem, sem marcas reais.
-- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz durante o clipe e o movimento de câmera.
+- title: etiqueta do topo, 2 a 4 palavras (ex.: "VIRALIZEI EM 1 SEMANA", "5 · claude-code-setup"). No look "arcade" escreva em minúsculas e marque UMA palavra com asteriscos para destacar em itálico colorido (ex.: "os 5 *plugins*", "corta a *enrolação*"); no "oficina" use CAIXA ALTA sem asteriscos.
+- narration: 5 a 9 palavras, fala natural em primeira pessoa, com informação concreta (nome, número ou passo).
+- image_prompt EM INGLÊS (20 a 40 palavras): SEMPRE dentro do MESMO cenário (set), mudando só o ENQUADRAMENTO e os objetos: varie entre wide shot, close-up of the mascot's face, low angle, over-the-shoulder, top-down. O mascote ("the mascot") fazendo algo concreto com OBJETOS 3D GRANDES de brinquedo que mostram a ideia (giant smartphone with play button, filing cabinet drawers, shelves with colorful cards, big yellow labels, gauges, gears, numbered arcade tiles). Pode ter texto CURTO dentro do mundo 3D quando ajudar (no máximo 2 palavras em CAIXA ALTA entre aspas, ex.: big yellow drawer label reading "HOOKS"). NÃO descreva a aparência do mascote. Sem marcas reais.
+- motion EM INGLÊS (10 a 25 palavras): o que o mascote faz no clipe (gesto claro e expressivo) e um movimento de câmera (push in, orbit, dolly, whip pan).
 - mood: emoção do mascote (triste na parte de "antes").
 - overlay: elemento gráfico por cima do vídeo:
   - contador: value = número final (ex.: "2400000"), items = [rótulo curto, ex.: "VIEWS"]
@@ -272,6 +274,8 @@ CAMPOS DE CADA CENA:
 
 MASCOTE (mascot) EM INGLÊS (25 a 45 palavras): personagem ORIGINAL da marca em massinha/clay 3D, formato simples e fofo (ex.: gota, cápsula, nuvem, polvo pequeno, cubo com antenas, planeta com braços), cor principal ligada à paleta, olhos grandes, um acessório marcante. NÃO pode ser cubo laranja, nem lembrar personagens conhecidos (Claude, Android, Minions, etc.).
 {{MASCOT}}
+set EM INGLÊS (20 a 35 palavras): UM cenário 3D de brinquedo para o vídeo inteiro (como um set de filmagem), com luz e cores marcantes. Ex. oficina: "cozy toy workshop with pegboard full of tools, warm desk lamps, colorful paint cans on shelves, wooden floor, purple night window". Ex. arcade: "retro arcade room with glowing numbered tiles on the walls, neon cyan and magenta trim, dark teal panels, grid floor".
+look: "oficina" (luz quente, etiqueta branca, legenda uma palavra por vez) ou "arcade" (neon, etiqueta de papel com fita, legenda em recortes de revista). Escolha pelo tema; listas/rankings combinam com arcade.
 palette: paleta do vídeo (mesmas opções: neon_roxo, por_do_sol, verde_menta, vermelho_forte, creme_laranja, preto_amarelo, rosa_choque, oceano_profundo, terra_quente, branco_minimal, vinho_dourado, lima_eletrico).
 cta_word: a palavra do CTA em caixa alta.
 LEGENDA (caption): 3 a 5 linhas com o gancho e o CTA. hashtags: 5 a 8.`;

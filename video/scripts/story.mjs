@@ -2,6 +2,38 @@
 // Saída: public/story/s<i>.jpg (+ s<i>.mp4 nos animados) e o job de narração com voz por personagem.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+
+// ---------- garantir vertical 9:16 nativo (nada de faixa preta/borrada) ----------
+function dims(file) {
+  try {
+    const o = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]).toString().trim();
+    const [w, h] = o.split(',').map(Number); return { w, h };
+  } catch { return null; }
+}
+const isVertical = (d) => d && Math.abs(d.w / d.h - 9 / 16) < 0.03;
+/** imagem fora de 9:16: preenche a tela cortando o excesso (cover) e salva 720x1280. */
+export function coverVertical(file) {
+  const d = dims(file); if (!d || isVertical(d)) return false;
+  const tmp = file.replace(/(\.\w+)$/, '.v$1');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', file, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-q:v', '2', tmp]);
+  fs.renameSync(tmp, file); return true;
+}
+/** clipe com faixas (preta ou desfocada) ou fora de 9:16: corta para a área útil e escala 720x1280. */
+export function fixClip(file) {
+  const d = dims(file); if (!d) return false;
+  let crop = null;
+  // faixas pretas: cropdetect nos 3 primeiros segundos
+  const log = String(spawnSync('ffmpeg', ['-i', file, '-t', '3', '-vf', 'cropdetect=24:2:0', '-f', 'null', '-']).stderr || '');
+  const m = [...log.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].pop();
+  if (m && (+m[1] < d.w - 8 || +m[2] < d.h - 8)) crop = m.slice(1, 5).join(':');
+  if (!crop && isVertical(d)) return false;
+  const vf = `${crop ? `crop=${crop},` : ''}scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280`;
+  const tmp = file.replace(/\.mp4$/, '.v.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', file, '-vf', vf, '-an', '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', tmp]);
+  fs.renameSync(tmp, file); return true;
+}
+const dataUri = (file) => `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`;
 
 const STYLE = 'Pixar-style 3D animated movie still, stylized characters with expressive big eyes, soft subsurface skin, cinematic lighting, rich colors, shallow depth of field, vertical 9:16 frame, no text, no watermark';
 const T = (ms) => AbortSignal.timeout(ms);
@@ -160,7 +192,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
 }
 
 // ---------- tipo "mascote 3D" ----------
-const CLAY = 'Cute 3D claymation / soft clay toy render, stylized miniature diorama set, chunky shapes, soft studio lighting with colorful rim lights, shallow depth of field, vertical 9:16 frame, no text, no letters, no watermark';
+const CLAY = 'Cute 3D toy animation render (soft clay / vinyl toy look), stylized miniature diorama set, chunky shapes, cinematic lighting with colorful rim lights, shallow depth of field, tall vertical 9:16 frame, no captions, no watermark, no letters except signs explicitly described';
 const MOODS = { normal: 'with a friendly expression', triste: 'sad, droopy eyes, desaturated gray-tinted body', feliz: 'very happy, big smile, bouncing', focado: 'focused, wearing small work goggles', surpreso: 'surprised, eyes wide open' };
 
 /** Mascote: 1 imagem de referência (semente fixa por marca) + 1 imagem por cena + clipe animado sem som por cena. */
@@ -180,15 +212,30 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
   const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
-  const refUrl = ref.images?.[0]?.url;
+  let refUrl = ref.images?.[0]?.url;
   if (!refUrl) throw new Error('não gerou o mascote');
+  // mestre 3D: transforma o mascote (às vezes um desenho chapado) num boneco 3D UMA vez; todas as cenas partem dele (mesmo boneco do início ao fim)
+  if (script.mascotRef) {
+    try {
+      const m = await falRun(editModel, key, { prompt: `${CLAY}. Turn this exact character into a 3D toy figure: keep EXACTLY the same silhouette, proportions, colors, eyes and number of arms and legs (${script.mascot}). Full body, front three-quarter view, centered, standing, plain soft neutral background.`, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
+      if (m.images?.[0]?.url) { refUrl = m.images[0].url; await download(refUrl, path.join(dir, 'master.jpg')).catch(() => {}); }
+    } catch (e) { if (e.fatal && !/ 422:/.test(e.message)) throw e; console.error('mestre 3D:', e.message); }
+  }
+  const set = script.set ? `Setting (same set in every shot): ${script.set}.` : '';
   const urls = await pool(script.shots, 6, async (sh, i) => {
-    const prompt = `${CLAY}. ${sh.image_prompt}. The mascot is the character from the reference image (same shape, colors, eyes and proportions: ${script.mascot}; render it as a cute 3D clay toy, not flat), ${MOODS[sh.mood] || MOODS.normal}. Leave the top 15% and bottom 20% of the frame visually simple.`;
-    const r = await falRun(editModel, key, { prompt, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
-    const url = r.images?.[0]?.url;
-    if (!url) throw new Error('sem imagem');
-    await download(url, path.join(dir, `s${i}.jpg`));
-    return url;
+    const prompt = `${CLAY}. ${set} ${sh.image_prompt}. The mascot is EXACTLY the 3D character from the reference image (identical shape, colors, eyes, arms and legs: ${script.mascot}), ${MOODS[sh.mood] || MOODS.normal}. Keep the mascot in the middle band of the frame; top 12% and bottom 22% visually simple.`;
+    const file = path.join(dir, `s${i}.jpg`);
+    for (let t = 0; t < 2; t++) {
+      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: [refUrl], aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+      const url = r.images?.[0]?.url;
+      if (!url) throw new Error('sem imagem');
+      await download(url, file);
+      const d = dims(file);
+      if (isVertical(d)) return url;
+      console.error(`cena ${i + 1}: imagem veio ${d?.w}x${d?.h}${t ? ', cortando para 9:16' : ', pedindo de novo'}`);
+    }
+    coverVertical(file);
+    return dataUri(file); // o Veo recebe a versão já vertical
   });
   const fatal = urls.find((u) => u?.error?.fatal);
   if (fatal) throw fatal.error;
@@ -208,6 +255,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
       const r = await falRun(vidModel, key, body, 420000);
       if (!r.video?.url) throw new Error('sem vídeo');
       await download(r.video.url, path.join(dir, `s${i}.mp4`));
+      if (fixClip(path.join(dir, `s${i}.mp4`))) console.error(`clipe ${i + 1}: tinha faixa/fora de 9:16, cortado`);
       sh.clip = `story/s${i}.mp4`;
     } catch (e) { console.error(`clipe ${i + 1}:`, e.message); warns.push(`cena ${i + 1} saiu como imagem`); }
   });

@@ -435,7 +435,7 @@ async function handleReelJob(req, res) {
       script: reel.kind === 'historia'
         ? { kind: 'historia', title: reel.title, characters: reel.characters, shots: reel.shots }
         : reel.kind === 'mascote'
-        ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
+        ? { kind: 'mascote', title: reel.title, mascot: reel.mascot, palette: reel.palette, cta_word: reel.cta_word, set: reel.set || '', look: reel.look || 'oficina', shots: reel.shots, mascotSeed: Number(String(c.id).split('').reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 99991, 7)) }
         : { title: reel.title, scenes: reel.scenes },
       brand: { ...brandForVideo(c.brand), style: kvGet(`style:${c.id}`) || 'tech', look: reel.look || null },
       clientId: c.id,

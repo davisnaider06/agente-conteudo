@@ -75,7 +75,12 @@ try {
     job.brand.mascotImg = 'mascot.png';
     const meta = path.join(ROOT, 'assets', 'mascots', `${job.clientId}.json`);
     if (job.script.kind === 'mascote') {
-      job.script.mascotRef = `data:image/png;base64,${fs.readFileSync(mFile).toString('base64')}`;
+      // referência já em 9:16 (mascote centralizado num fundo neutro): o edit e o Veo seguem o formato da imagem
+      const vref = path.join(PUB, 'mascot-ref.jpg');
+      try {
+        execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xEDE6DA:s=720x1280', '-i', mFile, '-filter_complex', '[1]scale=560:-1[m];[0][m]overlay=(W-w)/2:(H-h)/2', '-frames:v', '1', '-q:v', '2', vref]);
+        job.script.mascotRef = `data:image/jpeg;base64,${fs.readFileSync(vref).toString('base64')}`;
+      } catch { job.script.mascotRef = `data:image/png;base64,${fs.readFileSync(mFile).toString('base64')}`; }
       if (fs.existsSync(meta)) job.script.mascot = JSON.parse(fs.readFileSync(meta, 'utf8')).description;
     }
   }

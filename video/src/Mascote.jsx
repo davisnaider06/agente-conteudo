@@ -19,11 +19,11 @@ function useFonts() {
   const [handle] = useState(() => delayRender('fonts'));
   useEffect(() => {
     const l = document.createElement('link'); l.rel = 'stylesheet';
-    l.href = 'https://fonts.googleapis.com/css2?family=Archivo+Black&family=Rubik:wght@800;900&display=block';
+    l.href = 'https://fonts.googleapis.com/css2?family=Archivo+Black&family=Rubik:wght@800;900&family=Instrument+Serif:ital@0;1&family=Inter:wght@700;800&display=block';
     document.head.appendChild(l);
     const done = () => continueRender(handle);
     const t = setTimeout(done, 8000);
-    l.onload = () => document.fonts.ready.then(() => Promise.all([document.fonts.load('400 40px "Archivo Black"'), document.fonts.load('900 40px "Rubik"')])).finally(() => { clearTimeout(t); done(); });
+    l.onload = () => document.fonts.ready.then(() => Promise.all([document.fonts.load('400 40px "Archivo Black"'), document.fonts.load('900 40px "Rubik"'), document.fonts.load('italic 400 40px "Instrument Serif"'), document.fonts.load('800 40px "Inter"')])).finally(() => { clearTimeout(t); done(); });
     l.onerror = () => { clearTimeout(t); done(); };
   }, []);
 }
@@ -58,6 +58,49 @@ function WordPlate({ words, pal }) {
     <div style={{ position: 'absolute', bottom: 210, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
       <div style={{ background: pal[0], color: pal[1], fontFamily: '"Rubik"', fontWeight: 900, fontSize: 50, padding: '6px 22px 10px', borderRadius: 12,
         border: '3px solid rgba(255,255,255,0.18)', boxShadow: '0 7px 0 rgba(0,0,0,0.45)', transform: `translateY(${(1 - s) * 30}px) scale(${0.7 + s * 0.3})` }}>{txt}</div>
+    </div>
+  );
+}
+
+// look "arcade": tira de papel rasgado presa com fita, palavra destacada em serifa itálica colorida (*palavra*)
+function TapeTitle({ text, isNew, pal }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const s = isNew ? spring({ frame, fps, config: { damping: 14, mass: 0.5 } }) : 1;
+  const parts = String(text || '').split(/(\*[^*]+\*)/).filter(Boolean);
+  const tape = { position: 'absolute', top: -8, width: 70, height: 30, background: 'rgba(235,225,190,0.85)', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' };
+  return (
+    <div style={{ position: 'absolute', top: 70, left: 0, right: 0, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', background: '#F4EFE4', padding: '12px 46px 14px', minWidth: 460, textAlign: 'center',
+        clipPath: 'polygon(0 6%,3% 0,20% 4%,40% 0,60% 5%,80% 1%,97% 4%,100% 0,99% 50%,100% 100%,80% 95%,60% 100%,40% 96%,20% 100%,2% 95%,0 100%,1% 50%)',
+        boxShadow: '0 6px 12px rgba(0,0,0,0.35)', transform: `translateY(${(1 - s) * -80}px) rotate(${-1 + (1 - s) * -6}deg)`, opacity: s }}>
+        {parts.map((p, k) => p.startsWith('*')
+          ? <span key={k} style={{ fontFamily: '"Instrument Serif"', fontStyle: 'italic', fontSize: 44, color: pal[2] === '#FFFFFF' ? '#E8590C' : '#E8590C', margin: '0 4px' }}>{p.slice(1, -1)}</span>
+          : <span key={k} style={{ fontFamily: '"Inter"', fontWeight: 800, fontSize: 34, color: '#141414' }}>{p}</span>)}
+      </div>
+      <div style={{ ...tape, left: 'calc(50% - 270px)', transform: 'rotate(-28deg)' }} />
+      <div style={{ ...tape, right: 'calc(50% - 270px)', transform: 'rotate(28deg)' }} />
+      {isNew ? <Sfx name="whoosh" volume={0.2} /> : null}
+    </div>
+  );
+}
+
+// look "arcade": legenda em recortes (grupo de até 3 palavras, cada uma num papelzinho; a palavra falada fica amarela e maior)
+function CutoutCaption({ words }) {
+  const frame = useCurrentFrame(); const { fps } = useVideoConfig();
+  const t = frame / fps;
+  const i = words.findIndex((w, k) => t >= w.start - 0.03 && t < (words[k + 1]?.start ?? w.end + 0.3));
+  if (i < 0) return null;
+  const g0 = Math.floor(i / 3) * 3; const group = words.slice(g0, g0 + 3);
+  return (
+    <div style={{ position: 'absolute', bottom: 230, left: 30, right: 30, display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+      {group.map((w, k) => {
+        const on = g0 + k === i; const seen = g0 + k <= i;
+        const s = spring({ frame: frame - Math.round(w.start * fps), fps, config: { damping: 11, mass: 0.4 } });
+        const txt = w.text.replace(/[.,!?;:"“”…]/g, '');
+        return <div key={k} style={{ opacity: seen ? 1 : 0, transform: `rotate(${[-3, 2, -1][k]}deg) scale(${seen ? 0.8 + s * 0.2 : 0.8})`,
+          background: on ? '#FFD43B' : '#F4EFE4', color: '#141414', fontFamily: on ? '"Archivo Black"' : '"Instrument Serif"', fontStyle: on ? 'normal' : 'italic',
+          fontSize: on ? 46 : 40, padding: '2px 12px 4px', boxShadow: '0 4px 0 rgba(0,0,0,0.45)' }}>{txt}</div>;
+      })}
     </div>
   );
 }
@@ -353,7 +396,7 @@ function cueFrame(cue, words, fps) {
   return w ? Math.max(0, Math.round(w.start * fps) - 2) : 0;
 }
 
-function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img }) {
+function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img, look }) {
   const frame = useCurrentFrame();
   const punch = interpolate(frame, [0, 6], [1.08, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
   const k = frame / Math.max(dur, 1);
@@ -386,8 +429,8 @@ function Scene({ sh, a, dur, i, pal, isNewTitle, handle, img }) {
       {o.type === 'conversa' ? <Chat value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
       {o.type === 'recibo' ? <Receipt value={o.value} items={o.items || []} pal={pal} dur={dur - cf} /> : null}
       </Sequence>
-      <TitleTag text={sh.title} isNew={isNewTitle} />
-      <WordPlate words={a.words} pal={pal} />
+      {look === 'arcade' ? <TapeTitle text={sh.title} isNew={isNewTitle} pal={pal} /> : <TitleTag text={String(sh.title || '').replace(/\*/g, '')} isNew={isNewTitle} />}
+      {look === 'arcade' ? <CutoutCaption words={a.words} /> : <WordPlate words={a.words} pal={pal} />}
       {i > 0 ? <Sfx name="whoosh" volume={0.18} /> : null}
     </AbsoluteFill>
   );
@@ -414,7 +457,7 @@ export function Mascote({ script, brand, audio, music }) {
       {music ? <Music src={music} audio={audio} starts={starts} fps={fps} /> : null}
       {script.shots.map((sh, i) => (
         <Sequence key={i} from={starts[i]} durationInFrames={durs[i]}>
-          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} />
+          <Scene sh={sh} a={audio[i]} dur={durs[i]} i={i} pal={pal} isNewTitle={i === 0 || sh.title !== script.shots[i - 1].title} handle={brand?.handle || ''} img={brand?.mascotImg} look={script.look} />
         </Sequence>
       ))}
     </AbsoluteFill>
