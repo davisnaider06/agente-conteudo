@@ -12,7 +12,7 @@ def post(url, headers, body, timeout=120):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
     except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="ignore")[:200]
+        detail = e.read().decode(errors="ignore")[:600]
         raise RuntimeError(f"HTTP {e.code}: {detail}") from None
 
 def mp3_duration(path):
@@ -45,7 +45,7 @@ async def edge(text, cfg, out):
     return words
 
 def fish(text, cfg, out):
-    body = {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.15)}}
+    body = {"text": text, "format": "mp3"} if cfg.get("minimal") else {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.15)}}
     if cfg.get("voice"):
         body["reference_id"] = cfg["voice"]
     audio = post("https://api.fish.audio/v1/tts", {"Authorization": f"Bearer {cfg['key']}", "model": cfg.get("model") or "s2.1-pro"}, body)
@@ -97,7 +97,12 @@ async def speak(text, cfg, out, fallback=True):
     if cfg.get("provider") == "fish" and "402" in err and cfg.get("model") != "s2.1-pro-free":
         try:
             cfg["model"] = "s2.1-pro-free"  # vale para as próximas cenas também (não tenta o pago de novo)
-            w = await speak_once(text, cfg, out)
+            print("tts fish: sem crédito, tentando o modelo grátis s2.1-pro-free", file=sys.stderr)
+            try:
+                w = await speak_once(text, cfg, out)
+            except RuntimeError:
+                cfg["minimal"] = True  # modelo grátis pode recusar opções extras: só texto + voz
+                w = await speak_once(text, cfg, out)
             msg = "Fish Audio sem crédito na API (402): usei o modelo grátis s2.1-pro-free"
             if msg not in WARN: WARN.append(msg)
             return w
