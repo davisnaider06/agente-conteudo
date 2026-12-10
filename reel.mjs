@@ -64,7 +64,15 @@ COMO ESCREVER UM ROTEIRO FORTE (siga à risca):
 10. DESTRINCHAR O TEMA: não fique na superfície. Quebre o tema em 3 a 5 passos/partes numeradas, e cada uma tem: O QUÊ (nome do passo) + COMO (a ação exata) + EXEMPLO concreto (situação real, número, antes x depois). A pessoa tem que sair do vídeo sabendo fazer algo que não sabia.
 11. RETENÇÃO A CADA 3 CENAS (re-gancho): a cada 2 ou 3 cenas, uma frase que reabre a curiosidade e dá motivo para continuar: "mas foi o passo 3 que fez explodir", "e aqui todo mundo erra", "só que tem um detalhe", "agora vem a parte que ninguém faz". Nunca deixe 3 cenas seguidas só explicando.
 12. TENSÃO: mostre o que a pessoa perde se não fizer (cliente indo pro concorrente, vídeo com 200 views) antes de mostrar a solução.
-13. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".`;
+13. CTA final: "Comenta PALAVRA que eu te mando <algo concreto: a lista com os links, o prompt, o passo a passo>". PALAVRA curta, em caixa alta, ligada ao tema. Nunca "siga para mais dicas".
+
+JEITO DE ESCREVER APROVADO PELO CLIENTE (siga sempre):
+- Abra com uma PERGUNTA ou SITUAÇÃO que o público reconhece, nunca com afirmação seca ("Já imaginou mandar um áudio de WhatsApp e receber de volta um filme da sua marca?", "Você sabia que dá pra transformar um áudio num filme animado sem gravar uma cena sequer?").
+- Fala de gente, não slogan: nada de frase de efeito tipo "Não foi mágica: tem método". Prefira "Parece mágica, mas tem um método por trás."
+- Reconheça a objeção ANTES de rebater: "Se você pensou 'ah, mas IA deixa tudo com cara de robô'... eu entendo a desconfiança. Por isso cada vídeo passa por diretor, roteirista e edição de cinema."
+- Dor concreta do que o cliente EVITA: "sem set de filmagem, sem equipe, sem dor de cabeça".
+- Detalhes humanos e específicos: "do jeito que vier, às vezes até meio bagunçada, com 42 segundos de áudio"; "o episódio dois já sai bem mais rápido, e com o mesmo jeitinho".
+- Antes do CTA, o desejo do público: "Sabe aquele vídeo que você vê por aí e pensa 'queria ter um desses'? Dá pra ter o seu." CTA: "Quer ver como fica? Comenta FILME que eu te mando exemplos no direct."`;
 
 // pesquisa rápida antes do roteiro: fatos concretos (nomes, números, passos) com fonte. Haiku + até 3 buscas, ~US$ 0,03.
 const FACTS_MODEL = process.env.FACTS_MODEL || 'claude-haiku-5-5';
@@ -170,24 +178,38 @@ VISUAL (look): o visual é FIXO (creme aprovado, aplicado no render). Preencha l
 
 LEGENDA (caption): 3 a 5 linhas que reforçam o gancho e repetem o CTA. hashtags: 5 a 8.`;
 
-export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert }) {
+
+// roteiro pronto (aprovado pelo cliente/admin): a IA só preenche o visual; a fala de cada cena fica EXATAMENTE a dada
+function fixedBlock(fixed) {
+  return `\n\nROTEIRO PRONTO, APROVADO PELO CLIENTE. Gere EXATAMENTE ${fixed.length} cenas, na mesma ordem. A narração de cada cena é o texto abaixo, PALAVRA POR PALAVRA (não reescreva, não corte, não junte). O visual de cada cena segue a descrição dada (traduza para os campos de tela/objeto/imagem):\n` +
+    fixed.map((f, i) => `${i + 1}. FALA: "${f.text}"${f.visual ? `\n   VISUAL: ${f.visual}` : ''}`).join('\n');
+}
+function applyFixed(list, fixed, key = 'narration') {
+  if (!fixed?.length) return list;
+  const out = fixed.map((f, i) => ({ ...(list[Math.min(i, list.length - 1)] || {}), [key]: f.text }));
+  return out;
+}
+
+export async function generateReelScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, fixed = null }) {
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
-  const facts = previous ? (previous.facts || '') : await researchFacts(api, brandJson, theme);
+  fixed = fixed || previous?.fixed || null;
+  const facts = previous || fixed ? (previous?.facts || '') : await researchFacts(api, brandJson, theme);
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(Reel) },
     messages: [{ role: 'user', content:
       `${GUIDE.replace('{{COPY}}', COPY)}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, scenes: previous.scenes, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) + viralBlock(clientId) }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + (fixed ? fixedBlock(fixed) : factsBlock(facts) + viralBlock(clientId)) }],
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
-  const r = previous ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel', 125);
+  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel', 125);
+  if (fixed) { r.scenes = applyFixed(r.scenes, fixed); r.scenes[r.scenes.length - 1].visual = 'cta'; }
   const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, facts, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, facts, fixed, id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 // ---------- tipo "história 3D": curta de animação estilo Pixar (referência: vídeos da Insert) ----------
@@ -413,10 +435,11 @@ palette: paleta do vídeo (mesmas opções: neon_roxo, por_do_sol, verde_menta, 
 cta_word: a palavra do CTA em caixa alta.
 LEGENDA (caption): 3 a 5 linhas com o gancho e o CTA. hashtags: 5 a 8.`;
 
-export async function generateMascotScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, mascot = null }) {
+export async function generateMascotScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, mascot = null, fixed = null }) {
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
-  const facts = previous ? (previous.facts || '') : await researchFacts(api, brandJson, theme);
+  fixed = fixed || previous?.fixed || null;
+  const facts = previous || fixed ? (previous?.facts || '') : await researchFacts(api, brandJson, theme);
   const guide = MASCOT_GUIDE.replace('{{COPY}}', COPY).replace('{{MASCOT}}', mascot ? `ESTE É O MASCOTE FIXO DA MARCA, repita exatamente esta descrição em "mascot": ${mascot}` : 'Em "mascot" escreva apenas: orange blocky 3D-printed toy mascot.');
   const msg = await api.parse({
     model: MODEL, max_tokens: 16000, output_config: { effort: 'high', format: zodOutputFormat(MascotReel) },
@@ -424,17 +447,18 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
       `${guide}\n\nMARCA:\n${brandJson}\n\n` +
       (previous
         ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ title: previous.title, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
-        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + factsBlock(facts) + viralBlock(clientId) }],
+        : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UM tema forte dentro do posicionamento da marca.') + (fixed ? fixedBlock(fixed) : factsBlock(facts) + viralBlock(clientId)) }],
   });
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
   const rk = msg.parsed_output.look === 'arcade';
-  const r = previous ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', rk ? 125 : 85);
+  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', rk ? 125 : 85);
   if (mascot) r.mascot = mascot;
-  r.shots = r.shots.slice(0, rk ? 18 : 13); // 3D em código: cena a mais não custa nada
+  if (fixed) { r.shots = applyFixed(r.shots, fixed); r.shots[r.shots.length - 1].overlay = { ...r.shots[r.shots.length - 1].overlay, type: 'cta' }; }
+  else r.shots = r.shots.slice(0, rk ? 18 : 13);
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
-  return { ...r, facts, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
+  return { ...r, facts, fixed, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
 
 function mascotText(r) {

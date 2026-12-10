@@ -178,7 +178,7 @@ async function produceReel(bot, chatId, client, opts, only) {
     const kind = opts.previous?.kind ?? (st === 'historia' ? 'historia' : st === 'mascote' ? 'mascote' : 'motion');
     const reel = await (kind === 'historia' ? generateStoryScript : kind === 'mascote' ? generateMascotScript : generateReelScript)({
       mascot: kvGet(`mascot:${client.id}`) || null,
-      brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback, short: opts.short ?? opts.previous?.short,
+      brand: client.brand, clientId: client.id, theme: opts.theme || '', previous: opts.previous, feedback: opts.feedback, short: opts.short ?? opts.previous?.short, fixed: opts.fixed || null,
       onBudgetAlert: () => notifyAdmins(bot, `⚠️ 80% do orçamento do mês já foi usado.\n${summary()}`),
     });
     if (reel.kind === 'mascote' && reel.mascot && !kvGet(`mascot:${client.id}`)) kvSet(`mascot:${client.id}`, reel.mascot); // mascote fixo da marca
@@ -659,6 +659,18 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     // "/reel curto <tema>": versão de teste de 15 a 20s (história animada)
     const m = ctx.match.trim().match(/^(curto|teste)\b\s*(.*)$/i);
     produceReel(bot, ctx.chat.id, c, m ? { theme: m[2], short: true } : { theme: ctx.match.trim() }, only);
+  });
+
+  // /roteiro mascote|creme + linhas "1. "fala" → visual": roteiro pronto (admin). A IA só monta o visual; a fala fica exatamente a escrita.
+  bot.command('roteiro', (ctx) => {
+    const c = clientFor(ctx.chat.id, only);
+    if (!c || !isAdmin(ctx.chat.id)) return;
+    const txt = ctx.match || '';
+    const st = (txt.match(/^\s*(mascote|creme|tech|motion)\b/i)?.[1] || '').toLowerCase();
+    const fixed = txt.split('\n').map((l) => l.match(/^\s*\d+[.)]\s*(.+?)\s*(?:→|->|=>)\s*(.+)$/) || l.match(/^\s*\d+[.)]\s*(.+)$/))
+      .filter(Boolean).map((m) => ({ text: m[1].trim().replace(/^["“]|["”]$/g, '').replace(/["“”]/g, (q) => (q === '"' ? "'" : q)).trim(), visual: (m[2] || '').trim() }));
+    if (!st || fixed.length < 2) return ctx.reply('Use:\n/roteiro mascote (ou creme)\n1. "fala da cena 1" → o que aparece\n2. "fala da cena 2" → o que aparece\n...');
+    produceReel(bot, ctx.chat.id, c, { theme: fixed[0].text, style: st === 'motion' ? 'creme' : st, fixed }, only);
   });
 
   // /voz -> mostra a voz atual; /voz edge|fish|eleven [id] -> troca; mande um áudio com legenda /clonar para clonar no Fish
