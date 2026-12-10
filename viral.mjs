@@ -45,8 +45,9 @@ export async function analyzeViral({ clientId, source, transcript, segments = []
   });
   check(msg, 'análise de viral');
   if (!msg.parsed_output) throw new Error('análise de viral: saída não validou no schema');
-  const v = { ...msg.parsed_output, source: source || 'vídeo enviado', at: Date.now(), duration: Math.round(duration || 0) };
-  const list = kvGet(`viral:${clientId}`, []);
+  const v = { ...msg.parsed_output, source: source || 'vídeo enviado', at: Date.now(), duration: Math.round(duration || 0), from: 'video' };
+  // se esse link já virou molde pelo texto (/tendencias), o vídeo analisado substitui
+  const list = kvGet(`viral:${clientId}`, []).filter((x) => !(source && x.source === source));
   list.unshift(v);
   kvSet(`viral:${clientId}`, list.slice(0, MAX));
   return { v, costUsd: Number(api.ctx.spent.toFixed(4)) };
@@ -69,4 +70,33 @@ export function viralText(v) {
     `🧱 Estrutura:\n${v.structure.map((s) => `• ${s.block} (${s.seconds}): ${s.what}`).join('\n')}\n\n` +
     `🔁 Re-ganchos: ${v.rehooks.map((r) => `"${r}"`).join(', ') || '-'}\n📣 CTA: ${v.cta}\n⏱️ Ritmo: ${v.pace}\n\n💡 ${v.why_works}\n\n` +
     `Salvei como molde. Os próximos roteiros vão copiar essa estrutura.`;
+}
+
+// ---------- tendências coladas (ex.: resposta do Muse/Meta AI com os reels que estão bombando) ----------
+const Trends = z.object({
+  items: z.array(Viral.extend({ link: z.string(), metrics: z.string() })),
+});
+
+/** Converte um texto livre com vários reels virais em moldes (um por reel). Devolve os moldes e os links achados. */
+export async function ingestTrends({ clientId, text }) {
+  const api = makeApi(clientId);
+  const msg = await api.parse({
+    model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(Trends) },
+    messages: [{ role: 'user', content:
+      `Abaixo está uma lista de reels que estão viralizando (texto colado de outra IA ou pesquisa). Transforme CADA reel em um molde reutilizável.\n` +
+      `Para cada um: link (URL do reel, ou "" se não tiver), metrics (views/curtidas/comentários como vieram, ou ""), topic, hook (primeira fala exata), hook_type, ` +
+      `hook_formula (gancho com lacunas, ex.: "O [ferramenta] me fez [resultado] em [prazo]"), structure (blocos em ordem com tempo e o que acontece), rehooks, cta, pace, visual, ` +
+      `why_works e template (roteiro molde cena por cena com lacunas [ASSIM]). Se faltar alguma informação, deduza do que veio, sem inventar números. pt-BR.\n\nTEXTO:\n${text.slice(0, 30000)}` }],
+  });
+  check(msg, 'tendências');
+  const items = msg.parsed_output?.items || [];
+  const list = kvGet(`viral:${clientId}`, []);
+  const now = Date.now();
+  const novos = items.map((it, i) => {
+    const { link, metrics, ...v } = it;
+    return { ...v, source: link || `tendência ${i + 1}`, metrics, at: now - i, duration: 0, from: 'texto' };
+  });
+  const links = new Set(novos.map((v) => v.source));
+  kvSet(`viral:${clientId}`, [...novos, ...list.filter((x) => !links.has(x.source))].slice(0, MAX));
+  return { items: novos, links: items.map((x) => x.link).filter((l) => /^https?:\/\//.test(l)), costUsd: Number(api.ctx.spent.toFixed(4)) };
 }
