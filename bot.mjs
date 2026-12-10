@@ -686,24 +686,38 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   bot.command('virais', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
-    if (/limpar/i.test(ctx.match)) { clearVirals(c.id); return ctx.reply('🗑️ Moldes apagados.'); }
+    if (/limpar/i.test(ctx.match)) { clearVirals(c.id); return ctx.reply(`🗑️ Moldes de ${c.name} apagados.`); }
+    if (/todos/i.test(ctx.match)) { // quantos moldes cada cliente tem (para achar onde uma lista foi parar)
+      const rows = clients.map((x) => `• ${x.id}: ${viralList(x.id).length} molde(s)`).join('\n');
+      return ctx.reply(`Moldes por cliente:\n${rows}\n\nPara trazer os de outro cliente para ${c.name}: /virais copiar <id>`);
+    }
+    const cp = ctx.match.match(/copiar\s+(\S+)/i);
+    if (cp) {
+      const from = viralList(cp[1]);
+      if (!from.length) return ctx.reply(`${cp[1]} não tem moldes. Veja /virais todos.`);
+      const have = new Set(viralList(c.id).map((v) => v.source));
+      kvSet(`viral:${c.id}`, [...from.filter((v) => !have.has(v.source)), ...viralList(c.id)].slice(0, 8));
+      return ctx.reply(`✅ Copiei ${from.length} molde(s) de ${cp[1]} para ${c.name}. Confira com /virais.`);
+    }
     const list = viralList(c.id);
-    ctx.reply(list.length ? `Moldes de viral de ${c.name} (os 3 primeiros entram nos roteiros):\n\n${list.map((v, i) => `${i + 1}. ${v.topic}\n   Gancho: ${v.hook_formula}`).join('\n')}\n\n/viral para adicionar, /virais limpar para apagar.` : 'Nenhum viral analisado ainda. Mande /viral e depois o vídeo.');
+    ctx.reply(list.length ? `Moldes de viral de ${c.name} [${c.id}] (os 3 primeiros entram nos roteiros):\n\n${list.map((v, i) => `${i + 1}. ${v.topic}\n   Gancho: ${v.hook_formula}`).join('\n')}\n\n/viral para adicionar, /virais limpar para apagar.` : `Nenhum molde em ${c.name} [${c.id}]. Veja em qual cliente estão com /virais todos.`);
   });
   // /tendencias -> cole a lista de reels virais (ex.: resposta do Muse), em uma ou várias mensagens, e mande "pronto"
-  const trendBuf = new Map(); // chatId -> { text, until }
+  // guardado no state (banco) para não perder a colagem se o servidor reiniciar no meio
+  state.trendBuf ??= {};
+  const trendBuf = { get: (k) => state.trendBuf[k], set: (k, v) => { state.trendBuf[k] = v; save(); }, delete: (k) => { delete state.trendBuf[k]; save(); } };
   bot.command('tendencias', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
-    trendBuf.set(ctx.chat.id, { text: ctx.match.trim(), until: Date.now() + 20 * 60e3 });
-    ctx.reply(`📥 Cole a lista de reels virais para ${c.name} (pode ser em várias mensagens). Quando terminar, mande: pronto`);
+    trendBuf.set(ctx.chat.id, { text: ctx.match.trim(), until: Date.now() + 20 * 60e3, clientId: c.id });
+    ctx.reply(`📥 Cole a lista de reels virais para ${c.name} [${c.id}] (pode ser em várias mensagens). Quando terminar, mande: pronto`);
   });
   bot.on('message:text', async (ctx, next) => {
     const buf = trendBuf.get(ctx.chat.id);
     if (!buf || buf.until < Date.now() || ctx.message.text.startsWith('/')) return next();
-    const c = clientFor(ctx.chat.id, only);
+    const c = clientById(buf.clientId) || clientFor(ctx.chat.id, only); // o cliente de quando o /tendencias começou
     if (!/^\s*(pronto|fim|ok)\s*$/i.test(ctx.message.text)) {
-      buf.text += `\n${ctx.message.text}`;
+      buf.text += `\n${ctx.message.text}`; save();
       return ctx.react('👀').catch(() => {});
     }
     trendBuf.delete(ctx.chat.id);
