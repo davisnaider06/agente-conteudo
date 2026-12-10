@@ -33,7 +33,7 @@ def estimate_words(text, duration):
 
 async def edge(text, cfg, out):
     import edge_tts
-    com = edge_tts.Communicate(text, cfg.get("voice") or "pt-BR-AntonioNeural", rate=cfg.get("rate") or "+8%",
+    com = edge_tts.Communicate(text, cfg.get("voice") or "pt-BR-AntonioNeural", rate=cfg.get("rate") or "+20%",
                                boundary="WordBoundary", proxy=os.environ.get("TTS_PROXY"))
     words = []
     with open(out, "wb") as f:
@@ -45,7 +45,7 @@ async def edge(text, cfg, out):
     return words
 
 def fish(text, cfg, out):
-    body = {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.05)}}
+    body = {"text": text, "format": "mp3", "mp3_bitrate": 128, "latency": "normal", "prosody": {"speed": float(cfg.get("speed") or 1.15)}}
     if cfg.get("voice"):
         body["reference_id"] = cfg["voice"]
     audio = post("https://api.fish.audio/v1/tts", {"Authorization": f"Bearer {cfg['key']}", "model": cfg.get("model") or "s2.1-pro"}, body)
@@ -55,7 +55,7 @@ def fish(text, cfg, out):
 def eleven(text, cfg, out):
     voice = cfg.get("voice") or "JBFqnCBsd6RMkjVDRZzb"
     res = json.loads(post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128",
-                          {"xi-api-key": cfg["key"]}, {"text": text, "model_id": cfg.get("model") or "eleven_multilingual_v2"}))
+                          {"xi-api-key": cfg["key"]}, {"text": text, "model_id": cfg.get("model") or "eleven_multilingual_v2", "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "speed": float(cfg.get("speed") or 1.12)}}))
     open(out, "wb").write(base64.b64decode(res["audio_base64"]))
     al = res.get("alignment") or res.get("normalized_alignment")
     if not al:
@@ -131,7 +131,7 @@ async def main():
     for i, s in enumerate(job["script"]["scenes"]):
         f = os.path.join(outdir, f"scene-{i}.mp3")
         w = await speak(s["narration"], cfg, f)
-        res.append({"audio": f"scene-{i}.mp3", "words": w, "duration": w[-1]["end"] + 0.45})
+        res.append({"audio": f"scene-{i}.mp3", "words": w, "duration": w[-1]["end"] + 0.22})
     json.dump(res, open(os.path.join(outdir, "words.json"), "w", encoding="utf-8"), ensure_ascii=False)
     json.dump(WARN, open(os.path.join(outdir, "warnings.json"), "w", encoding="utf-8"), ensure_ascii=False)
     print("tts ok", cfg.get("provider") or "edge", [round(r["duration"], 1) for r in res])

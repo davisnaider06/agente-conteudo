@@ -19,14 +19,26 @@ function useFonts(fonts) {
     const fams = [...new Set([fonts.display, fonts.body, fonts.mono].filter(Boolean))];
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?${fams.map((f) => `family=${encodeURIComponent(f)}:wght@400;500;700`).join('&')}&display=block`;
+    link.href = `https://fonts.googleapis.com/css2?${fams.map((f) => `family=${encodeURIComponent(f)}:wght@400;500;700`).join('&')}&${CAP_FONTS_CSS}&display=block`;
     document.head.appendChild(link);
     const done = () => continueRender(handle);
     const t = setTimeout(done, 8000); // sem internet: segue com a fonte do sistema
-    link.onload = () => document.fonts.ready.then(() => Promise.all(fams.map((f) => document.fonts.load(`700 40px "${f}"`)))).finally(() => { clearTimeout(t); done(); });
+    link.onload = () => document.fonts.ready.then(() => Promise.all([...fams.map((f) => document.fonts.load(`700 40px "${f}"`)), document.fonts.load('400 40px "Permanent Marker"'), document.fonts.load('italic 800 40px "Playfair Display"'), document.fonts.load('400 40px "Bebas Neue"')])).finally(() => { clearTimeout(t); done(); });
     link.onerror = () => { clearTimeout(t); done(); };
   }, []);
 }
+
+// legenda com várias fontes: palavra comum na fonte da marca; palavra-chave alterna marcador / serifa itálica / condensada
+const CAP_FONTS_CSS = 'family=Permanent+Marker&family=Playfair+Display:ital,wght@1,800&family=Bebas+Neue';
+const KEY_STYLES = [
+  { fontFamily: '"Permanent Marker"', fontWeight: 400, rot: -4, scale: 1.18, upper: false },
+  { fontFamily: '"Playfair Display"', fontStyle: 'italic', fontWeight: 800, rot: 0, scale: 1.22, upper: false },
+  { fontFamily: '"Bebas Neue"', fontWeight: 400, rot: 2, scale: 1.35, upper: true },
+];
+const isKey = (w, hi) => {
+  const t = w.replace(/[.,!?;:"“”]/g, '');
+  return /\d/.test(t) || hi.includes(t.toLowerCase()) || /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{3,}$/.test(t) || t.length >= 9;
+};
 
 const pop = (frame, fps, delay = 0) => spring({ frame: frame - delay, fps, config: { damping: 13, mass: 0.6 } });
 
@@ -108,19 +120,21 @@ function chunks(words) {
   const out = []; let cur = [];
   for (const w of words) {
     cur.push(w);
-    if (cur.length >= 3 || /[.,!?;:]$/.test(w.text)) { out.push(cur); cur = []; }
+    if (cur.length >= 2 || /[.,!?;:]$/.test(w.text)) { out.push(cur); cur = []; }
   }
   if (cur.length) out.push(cur);
   return out;
 }
 
-function Captions({ words, brand }) {
+function Captions({ words, brand, highlight }) {
+  const hi = (highlight || '').toLowerCase().split(/\s+/).filter(Boolean);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
   const { colors: c, fonts: f } = brand;
   const groups = chunks(words);
-  const g = groups.find((x, i) => t >= x[0].start - 0.05 && t < (groups[i + 1]?.[0].start ?? 1e9));
+  const gi = groups.findIndex((x, i) => t >= x[0].start - 0.05 && t < (groups[i + 1]?.[0].start ?? 1e9));
+  const g = groups[gi];
   if (!g) return null;
   const s = pop(Math.round((t - g[0].start) * fps), fps);
   if (STYLE === 'creme') return (
@@ -128,7 +142,8 @@ function Captions({ words, brand }) {
       <div style={{ transform: `scale(${0.85 + s * 0.15})`, opacity: s, background: '#fff', border: `3px solid ${c.light}`, boxShadow: `5px 5px 0 ${c.light}`, borderRadius: 16, padding: '10px 20px', textAlign: 'center', fontFamily: f.display, fontWeight: 700, fontSize: 50, lineHeight: 1.15, color: c.light }}>
         {g.map((w, i) => {
           const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
-          return <span key={i} style={{ color: on ? c.accent : c.light, marginRight: 12, display: 'inline-block' }}>{w.text}</span>;
+          const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
+          return <span key={i} style={{ color: on || k ? c.accent : c.light, marginRight: 12, display: 'inline-block', ...(k ? { fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, transform: `rotate(${k.rot}deg) scale(${k.scale})`, margin: '0 18px' } : {}) }}>{w.text}</span>;
         })}
       </div>
     </div>
@@ -142,6 +157,8 @@ function Captions({ words, brand }) {
       }}>
         {g.map((w, i) => {
           const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
+          const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
+          if (k) return <span key={i} style={{ display: 'inline-block', margin: '0 18px', fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, textTransform: k.upper ? 'uppercase' : 'none', color: c.accent, transform: `rotate(${k.rot}deg) scale(${k.scale * (on ? 1.06 : 1)})`, textShadow: `0 3px 0 ${c.bg}, 0 0 18px ${c.bg}` }}>{w.text}</span>;
           return <span key={i} style={{ display: 'inline-block', marginRight: 14, padding: '0 8px', borderRadius: 10, color: on ? c.bg : c.light, background: on ? c.accent : 'transparent', transform: `scale(${on ? 1.06 : 1})` }}>{w.text}</span>;
         })}
       </div>
@@ -429,19 +446,30 @@ function Scene({ s, a, brand, idx, total, dur, startFrame, totalFrames }) {
   const mid = dur > 150 ? Math.round(dur * 0.5) : null;
   const re = mid ? interpolate(frame, [mid, mid + 10], [0, 1], { ...clamp, easing: ease }) : 0;
   const zoom = 0.94 + inK * 0.06 + (frame / dur) * 0.025 + punch + re * 0.035; // entra e vai aproximando devagar (câmera)
+  const shake = punch > 0 ? Math.sin(frame * 2.3) * punch * 90 : 0;
   const shiftY = re * -14;
+  // entrada varia por cena: zoom com desfoque, desliza da lateral, cai de cima grande, gira
+  const variant = idx === 0 ? 0 : idx % 4;
+  const o = 1 - inK;
+  const enterT = [
+    `translateX(${shake}px)`,
+    `translateX(${o * (idx % 8 < 4 ? 160 : -160) + shake}px)`,
+    `translateX(${shake}px) scale(${1 + o * 0.3})`,
+    `translate(${shake}px, ${o * 90}px) rotate(${o * -7}deg)`,
+  ][variant];
   return (
     <AbsoluteFill>
       {a.audio ? <Audio src={staticFile(a.audio)} /> : null}
       {idx > 0 ? <Sfx at={0} name="whoosh" volume={0.3} /> : null}
       {mid ? <Sfx at={mid} name="pop" volume={0.18} /> : null}
       {s.img ? <SceneImage src={s.img} c={brand.colors} dur={dur} idx={idx} visual={s.visual} /> : null}
-      <AbsoluteFill style={{ opacity: inK, transform: `translateY(${shiftY}px) scale(${zoom})`, filter: `blur(${(1 - inK) * 8}px)` }}>
+      <AbsoluteFill style={{ opacity: Math.min(1, inK * 1.6), transform: `${enterT} translateY(${shiftY}px) scale(${zoom})`, filter: `blur(${(1 - inK) * (variant === 0 ? 8 : 3)}px)` }}>
         <V s={{ ...s, items: s.items || [] }} brand={brand} dur={dur} />
       </AbsoluteFill>
       <Top brand={brand} idx={idx} total={total} progress={(startFrame + frame) / totalFrames} />
-      <Captions words={a.words} brand={brand} />
+      <Captions words={a.words} brand={brand} highlight={s.highlight} />
       {idx > 0 ? <Wipe c={brand.colors} /> : null}
+      {idx > 0 ? <AbsoluteFill style={{ pointerEvents: 'none', background: STYLE === 'creme' ? '#fff' : brand.colors.accent, opacity: interpolate(frame, [0, 6], [0.28, 0], clamp) }} /> : null}
     </AbsoluteFill>
   );
 }
