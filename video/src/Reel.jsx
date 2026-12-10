@@ -193,6 +193,8 @@ function chunks(words) {
   return out;
 }
 
+// legenda em linha flexível: cada palavra ocupa o próprio espaço (o tamanho maior entra no layout, não só no
+// transform), quebra linha sozinha e tem folga fixa entre palavras, então fontes diferentes nunca se sobrepõem
 function Captions({ words, brand, highlight }) {
   const hi = (highlight || '').toLowerCase().split(/\s+/).filter(Boolean);
   const frame = useCurrentFrame();
@@ -204,31 +206,34 @@ function Captions({ words, brand, highlight }) {
   const g = groups[gi];
   if (!g) return null;
   const s = pop(Math.round((t - g[0].start) * fps), fps);
-  if (STYLE === 'creme') return (
-    <div style={{ position: 'absolute', left: 40, right: 40, top: 840, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ transform: `scale(${0.85 + s * 0.15})`, opacity: s, background: '#fff', border: `3px solid ${c.light}`, boxShadow: `5px 5px 0 ${c.light}`, borderRadius: 16, padding: '10px 20px', textAlign: 'center', fontFamily: f.display, fontWeight: 700, fontSize: 50, lineHeight: 1.15, color: c.light }}>
-        {g.map((w, i) => {
-          const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
-          const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
-          return <span key={i} style={{ color: on || k ? c.accent : c.light, marginRight: 12, display: 'inline-block', ...(k ? { fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, transform: `rotate(${k.rot}deg) scale(${k.scale})`, margin: '0 26px' } : {}) }}>{w.text}</span>;
-        })}
-      </div>
-    </div>
-  );
+  const creme = STYLE === 'creme';
+  const base = creme ? 50 : 56;
+  const row = { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 22, rowGap: 8, maxWidth: 600 };
+  const items = g.map((w, i) => {
+    const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
+    const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
+    const txt = w.text;
+    const long = txt.length > 10 ? 0.82 : 1; // palavra comprida encolhe para caber na linha
+    if (k) return <span key={i} style={{
+      display: 'inline-block', fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, whiteSpace: 'nowrap',
+      fontSize: Math.round(base * k.scale * long * (on ? 1.05 : 1)), lineHeight: 1.1, padding: '0 6px',
+      textTransform: k.upper ? 'uppercase' : 'none', color: c.accent, transform: `rotate(${k.rot}deg)`,
+      textShadow: creme ? 'none' : `0 3px 0 ${c.bg}, 0 0 18px ${c.bg}`,
+    }}>{txt}</span>;
+    return <span key={i} style={{
+      display: 'inline-block', whiteSpace: 'nowrap', fontSize: Math.round(base * long), lineHeight: 1.12, padding: '0 8px', borderRadius: 10,
+      color: creme ? (on ? c.accent : c.light) : (on ? c.bg : c.light), background: !creme && on ? c.accent : 'transparent',
+      textTransform: creme ? 'none' : 'uppercase',
+    }}>{txt}</span>;
+  });
   return (
     <div style={{ position: 'absolute', left: 40, right: 40, top: 840, display: 'flex', justifyContent: 'center' }}>
       <div style={{
-        transform: `scale(${0.85 + s * 0.15}) rotate(${(1 - s) * -3}deg)`, opacity: s, textAlign: 'center',
-        fontFamily: f.display, fontWeight: 700, fontSize: 56, lineHeight: 1.12, textTransform: 'uppercase',
-        color: c.light, textShadow: `0 2px 18px ${c.bg}, 0 0 4px ${c.bg}`,
-      }}>
-        {g.map((w, i) => {
-          const on = t >= w.start && t < (g[i + 1]?.start ?? w.end + 0.3);
-          const k = isKey(w.text, hi) ? KEY_STYLES[(gi + i) % KEY_STYLES.length] : null;
-          if (k) return <span key={i} style={{ display: 'inline-block', margin: '0 28px', fontFamily: k.fontFamily, fontStyle: k.fontStyle, fontWeight: k.fontWeight, textTransform: k.upper ? 'uppercase' : 'none', color: c.accent, transform: `rotate(${k.rot}deg) scale(${k.scale * (on ? 1.06 : 1)})`, textShadow: `0 3px 0 ${c.bg}, 0 0 18px ${c.bg}` }}>{w.text}</span>;
-          return <span key={i} style={{ display: 'inline-block', marginRight: 14, padding: '0 8px', borderRadius: 10, color: on ? c.bg : c.light, background: on ? c.accent : 'transparent', transform: `scale(${on ? 1.06 : 1})` }}>{w.text}</span>;
-        })}
-      </div>
+        ...row, transform: `scale(${0.85 + s * 0.15}) rotate(${creme ? 0 : (1 - s) * -3}deg)`, opacity: s,
+        fontFamily: f.display, fontWeight: 700, color: c.light,
+        ...(creme ? { background: '#fff', border: `3px solid ${c.light}`, boxShadow: `5px 5px 0 ${c.light}`, borderRadius: 16, padding: '10px 18px' }
+          : { textShadow: `0 2px 18px ${c.bg}, 0 0 4px ${c.bg}` }),
+      }}>{items}</div>
     </div>
   );
 }
