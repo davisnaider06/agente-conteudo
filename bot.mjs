@@ -667,7 +667,8 @@ async function handleReelJob(req, res) {
       // imagens das cenas: Pexels (foto, chave grátis), fal.ai FLUX (IA, pago); sem chave o render usa fontes grátis
       images: { pexels: process.env.PEXELS_API_KEY || null, fal: process.env.FAL_KEY || null, falModel: process.env.FAL_MODEL || 'fal-ai/flux/schnell',
         storyImage: process.env.FAL_STORY_IMAGE || 'fal-ai/nano-banana', storyEdit: process.env.FAL_STORY_EDIT || 'fal-ai/nano-banana/edit',
-        storyVideo: process.env.FAL_STORY_VIDEO || 'fal-ai/veo3.1/lite/image-to-video' },
+        storyVideo: process.env.FAL_STORY_VIDEO || 'fal-ai/veo3.1/lite/image-to-video',
+        maxUsdStory: Number(process.env.FAL_MAX_USD_STORY) || null, maxUsdMascot: Number(process.env.FAL_MAX_USD_MASCOT) || null },
     }));
     return true;
   }
