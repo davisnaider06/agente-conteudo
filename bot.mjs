@@ -711,6 +711,21 @@ async function handleReelJob(req, res) {
 const reelSheets = new Map(); // reel.id -> JPEG base64 (memória; se o servidor reiniciar no meio, só pula a revisão)
 
 function setupBot(bot, only) {
+  // Comando colado sem a marcação de comando do Telegram (ex.: copiado de um bloco de código) ou vários comandos
+  // numa mensagem só: antes caía no texto livre e virava carrossel. Agora cada linha "/..." roda como comando.
+  bot.on('message:text', async (ctx, next) => {
+    const t = ctx.message.text;
+    const lines = t.split('\n').map((l) => l.trim()).filter(Boolean);
+    const isCmd = (l) => /^\/[a-z_]+(@\w+)?(\s|$)/i.test(l);
+    const hasEntity = ctx.message.entities?.some((e) => e.type === 'bot_command' && e.offset === 0);
+    const asCmd = (text) => ({ ...ctx.message, text, entities: [{ type: 'bot_command', offset: 0, length: text.split(/\s/)[0].length }] });
+    if (lines.length > 1 && lines.every(isCmd)) {
+      for (const l of lines) await bot.handleUpdate({ update_id: ctx.update.update_id, message: asCmd(l) });
+      return;
+    }
+    if (!hasEntity && isCmd(t.trimStart())) return bot.handleUpdate({ update_id: ctx.update.update_id, message: asCmd(t.trimStart()) });
+    return next();
+  });
   // ---------- comandos ----------
   bot.command('start', async (ctx) => {
     const code = ctx.match.trim();
@@ -1223,6 +1238,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       return ctx.reply(CLIENT_INFO);
     }
     if (/^\s*(pronto|fim|ok|beleza|blz|sim|valeu)[.!]*\s*$/i.test(ctx.message.text)) return ctx.reply('Não tinha nada esperando confirmação. Se era um /roteiro, mande o comando de novo.');
+    if (/^\s*\//.test(ctx.message.text)) return ctx.reply('Comando não reconhecido, não gerei nada. Confira se digitou certo.');
     if (REEL_WORDS.test(ctx.message.text)) return produceReel(bot, ctx.chat.id, c, { theme: ctx.message.text }, only);
     produce(bot, ctx.chat.id, c, { theme: ctx.message.text });
   });
