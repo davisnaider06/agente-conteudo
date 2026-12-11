@@ -18,7 +18,14 @@ import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import helvBold from 'three/examples/fonts/helvetiker_bold.typeface.json';
 import { useFonts, Sfx } from './lib.jsx';
 
-const RED = '#FF2A1F', YEL = '#FFD23F', ORG = '#FF8A1F', INK = '#2B2B2E';
+// Paletas: red = igual à referência; blue = marca cadastrada da Insert (brand.json); orange = site-filmmaker.
+const THEMES = {
+  red: { acc: '#FF2A1F', a2: '#FFD23F', a3: '#FF8A1F', hot: '#e0160b', mid: '#7a0603', deep: '#1a0101', g1: '#8a0a04', g2: '#3a0402', l1: '#ff3a20', l2: '#ff6a50', em: '#5a0500', av: ['#FFB020', '#C2185B'], bg: '#000' },
+  blue: { acc: '#4FC8FF', a2: '#F2F6FB', a3: '#4FC8FF', hot: '#1f8fd6', mid: '#0F1D38', deep: '#030817', g1: '#0f3f73', g2: '#06142b', l1: '#3fb8ff', l2: '#7fd8ff', em: '#05304a', av: ['#9be6ff', '#2a6cff'], bg: '#030817' },
+  orange: { acc: '#FF5B1F', a2: '#FFFFFF', a3: '#FF5B1F', hot: '#ff6a2a', mid: '#7a2a06', deep: '#1a0802', g1: '#8a3004', g2: '#3a1402', l1: '#ff6a20', l2: '#ff9a60', em: '#5a1a00', av: ['#FFB020', '#FF5B1F'], bg: '#0F0F0F' },
+};
+let P = THEMES.red, RED = P.acc, YEL = P.a2, ORG = P.a3;
+const INK = '#2B2B2E';
 const FONT = 'Archivo';
 const cl = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 const W = 1080, H = 1920, FPS = 30;
@@ -73,7 +80,7 @@ function drawProfile(g, imgs) {
   g.fillStyle = RED; g.beginPath(); g.arc(640, 230, 26, 0, 7); g.fill();
   [[880, 'bell'], [980, 'menu']].forEach(([x]) => { g.strokeStyle = '#fff'; g.lineWidth = 7; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x - 30, 212 + i * 20); g.lineTo(x + 30, 212 + i * 20); g.stroke(); } });
   // avatar: anel + ícone vermelho
-  const ag = g.createLinearGradient(AV.x - AV.r, AV.y - AV.r, AV.x + AV.r, AV.y + AV.r); ag.addColorStop(0, '#FFB020'); ag.addColorStop(0.5, RED); ag.addColorStop(1, '#C2185B');
+  const ag = g.createLinearGradient(AV.x - AV.r, AV.y - AV.r, AV.x + AV.r, AV.y + AV.r); ag.addColorStop(0, P.av[0]); ag.addColorStop(0.5, RED); ag.addColorStop(1, P.av[1]);
   g.lineWidth = 12; g.strokeStyle = ag; g.beginPath(); g.arc(AV.x, AV.y, AV.r + 14, 0, 7); g.stroke();
   g.fillStyle = RED; g.beginPath(); g.arc(AV.x, AV.y, AV.r, 0, 7); g.fill();
   g.strokeStyle = '#fff'; g.lineWidth = 11; g.beginPath(); g.arc(AV.x, AV.y, 62, 0, 7); g.stroke(); playMark(g, AV.x + 5, AV.y, 70, '#fff');
@@ -188,7 +195,7 @@ function Icon({ size = 1, tex }) {
   const geo = useMemo(() => new RoundedBoxGeometry(size, size, size * 0.34, 6, size * 0.2), [size]);
   return (
     <group>
-      <mesh geometry={geo}><meshPhysicalMaterial color={RED} roughness={0.28} clearcoat={1} clearcoatRoughness={0.08} envMapIntensity={1.1} emissive="#5a0500" emissiveIntensity={0.6} /></mesh>
+      <mesh geometry={geo}><meshPhysicalMaterial color={RED} roughness={0.28} clearcoat={1} clearcoatRoughness={0.08} envMapIntensity={1.1} emissive={P.em} emissiveIntensity={0.6} /></mesh>
       <mesh position={[0, 0, size * 0.171]}><planeGeometry args={[size * 0.92, size * 0.92]} /><meshBasicMaterial map={tex} transparent toneMapped={false} /></mesh>
     </group>
   );
@@ -286,7 +293,7 @@ function PhoneShot({ feed }) {
   return (
     <AbsoluteFill>
       {defs}
-      <div style={{ position: 'absolute', left: W / 2 - 800, top: H / 2 - 900, width: 1600, height: 1600, borderRadius: '50%', background: `radial-gradient(circle, #8a0a04 0%, #3a0402 32%, transparent 66%)`, opacity: it(f, 0, 12, 0.3, 1) }} />
+      <div style={{ position: 'absolute', left: W / 2 - 800, top: H / 2 - 900, width: 1600, height: 1600, borderRadius: '50%', background: `radial-gradient(circle, ${P.g1} 0%, ${P.g2} 32%, transparent 66%)`, opacity: it(f, 0, 12, 0.3, 1) }} />
       <AbsoluteFill style={{ filter: flt }}>
         <ThreeCanvas width={W} height={H} camera={{ fov: 34, near: 0.01, far: 100, position: [0, 0, 7.2] }} gl={{ antialias: true, preserveDrawingBuffer: true, alpha: true }}
           onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.1; gl.setClearColor(0x000000, 0); }}>
@@ -295,7 +302,7 @@ function PhoneShot({ feed }) {
           <ambientLight intensity={0.25} />
           <directionalLight position={[2, 3, 4]} intensity={1.4} />
           <pointLight position={[-2.5, 1.5, -2]} intensity={40} color={RED} distance={12} />
-          <pointLight position={[2.5, -1, 1.5]} intensity={18} color="#ff6a50" distance={10} />
+          <pointLight position={[2.5, -1, 1.5]} intensity={18} color={P.l2} distance={10} />
           <group position={pos} rotation={rot}>
             <Phone tex={tex} />
             <PopTiles tex={tex} t={t} />
@@ -356,7 +363,7 @@ function IconShot() {
   const show = it(f, S(0.35), S(0.8), 0, 1, easeOut) * (1 - outK);
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 50%, #e0160b 0%, #7a0603 30%, #1a0101 62%, #000 85%)`, opacity: it(f, 0, 4, 0.4, 1) }} />
+      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 50%, ${P.hot} 0%, ${P.mid} 30%, ${P.deep} 62%, ${P.bg} 85%)`, opacity: it(f, 0, 4, 0.4, 1) }} />
       {/* palavra vazada repetida em diagonal (o "MOVE" da referência) */}
       <AbsoluteFill style={{ transform: 'rotate(-58deg) scale(1.9)', opacity: 0.22 }}>
         {Array.from({ length: 9 }, (_, r) => (
@@ -369,7 +376,7 @@ function IconShot() {
         <Env />
         <ambientLight intensity={0.3} />
         <directionalLight position={[2, 3, 5]} intensity={1.6} />
-        <pointLight position={[0, 0, -2]} intensity={50} color="#ff3a20" distance={10} />
+        <pointLight position={[0, 0, -2]} intensity={50} color={P.l1} distance={10} />
         <group position={[0, 0, z]} rotation={[rx, ry, 0.1]}>
           <Icon size={0.62} tex={tex} />
           <OrbitLetters t={t} show={show + 0.0001} />
@@ -394,7 +401,7 @@ function Typed({ text, f, at, cps = 14, style }) {
 }
 function Projector({ children, shape = 1 }) {
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       <div style={{ position: 'absolute', left: W / 2 - 900 * shape, top: H / 2 - 1150, width: 1800 * shape, height: 2300, borderRadius: '50%',
         background: 'radial-gradient(ellipse, #FFFFFF 0%, #F1F1F1 30%, #CFCFD2 52%, #6E6E73 70%, #000 82%)' }} />
       {children}
@@ -440,7 +447,7 @@ function PillShot() {
   const x = interpolate(f, [0, S(0.45)], [420, -1500], { ...cl, easing: Easing.inOut(Easing.quad) });
   const [defs, flt] = dirBlur('pill', interpolate(f, [0, 4, S(0.35), S(0.45)], [6, 22, 22, 8], cl), 0);
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       {defs}
       <div style={{ position: 'absolute', left: -260, right: -260, top: 700, height: 420, borderRadius: 210, background: 'radial-gradient(ellipse, #fff 0%, #e8e8ea 45%, #9a9aa0 80%, #3a3a3e 100%)', filter: 'blur(3px)' }} />
       <div style={{ position: 'absolute', left: x, top: 760, whiteSpace: 'nowrap', fontFamily: FONT, fontWeight: 800, fontSize: 280, letterSpacing: -6, color: INK, filter: flt }}>zero espera. zero espera.</div>
@@ -481,7 +488,7 @@ function AliveShot() {
   const f = useCurrentFrame(); // relativo a 9.3
   const out = it(f, S(0.32), S(0.5), 0, 1);
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 820, textAlign: 'center', transform: `rotate(-4deg) scale(${1 + f * 0.004})`, opacity: 1 - out, filter: out > 0 ? `blur(${out * 12}px)` : undefined }}>
         <GlowWord text="filme" f={f} at={0} size={250} />
       </div>
@@ -498,7 +505,7 @@ function LinesShot() {
   const out = it(f, g(11.25), g(11.4), 0, 1);
   const letters = 'CINEMA'.split('');
   return (
-    <AbsoluteFill style={{ background: '#000', perspective: 1200 }}>
+    <AbsoluteFill style={{ background: P.bg, perspective: 1200 }}>
       <div style={{ position: 'absolute', left: 50, top: 640, width: 1500, whiteSpace: 'nowrap', transform: `translate(${camX}px, ${camY}px) scale(${push}) rotateX(14deg) rotateY(${-12 + f * 0.12}deg) rotateZ(${-5 + f * 0.04}deg)`, transformOrigin: '30% 40%', opacity: 1 - out * 0.3 }}>
         <div><GlowWord text="Uma" f={f} at={0} size={178} grad /><span style={{ display: 'inline-block', width: 40 }} /><GlowWord text="frase" f={f} at={g(10.0)} size={178} grad /></div>
         <div style={{ marginLeft: 90, marginTop: -14 }}><GlowWord text="vira cena" f={f} at={g(10.15)} size={140} color={RED} /></div>
@@ -532,7 +539,7 @@ function MarcaShot() {
   const out = it(f, g(12.95), g(13.15), 0, 1);
   const words = ['pra', 'sua', 'marca'];
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 860, textAlign: 'center', whiteSpace: 'nowrap', opacity: 1 - out, filter: out > 0 ? `blur(${out * 14}px)` : undefined, transform: `translateX(${50 - f * 1.4}px) scale(${1 + f * 0.005}) rotate(${-3 + f * 0.05}deg)` }}>
         {words.map((w, i) => <span key={i} style={{ marginRight: 22, whiteSpace: 'nowrap' }}><GlowWord text={w} f={f} at={[0, 4, 9][i]} size={146} /></span>)}
       </div>
@@ -552,12 +559,12 @@ function LogoShot() {
   const a = it(f, 0, S(0.35), 0, 1, easeOut);
   const tag = it(f, S(0.4), S(0.75), 0, 1, easeOut);
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 830, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 34, opacity: a, filter: a < 0.98 ? `blur(${(1 - a) * 26}px)` : undefined, transform: `scale(${1.08 - a * 0.08 + f * 0.0007})` }}>
         <div style={{ width: 150, height: 150, borderRadius: 40, background: RED, boxShadow: bloom(RED, 40), display: 'grid', placeItems: 'center' }}>
           <svg width="110" height="110" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff" strokeWidth="2" /><path d="M9.6 7.6l6.4 4.4-6.4 4.4z" fill="#fff" /></svg>
         </div>
-        <Img src={staticFile('logo.png')} style={{ width: 640, filter: 'drop-shadow(0 0 16px #ffffff66) drop-shadow(0 0 40px #ff2a1f55)' }} />
+        <Img src={staticFile('logo.png')} style={{ width: 640, filter: 'drop-shadow(0 0 16px #ffffff66) drop-shadow(0 0 40px ${RED}55)' }} />
       </div>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 1030, textAlign: 'center', fontFamily: FONT, fontWeight: 600, fontSize: 44, color: '#fff', opacity: tag, transform: `translateY(${(1 - tag) * 16}px)` }}>Dê Play na sua imaginação.</div>
     </AbsoluteFill>
@@ -589,14 +596,15 @@ const SHOTS = [
 ];
 export const INSERT_AD_SECONDS = 15.6;
 
-export const InsertAd = ({ feed = [], music }) => {
+export const InsertAd = ({ feed = [], music, palette = 'red' }) => {
+  P = THEMES[palette] || THEMES.red; RED = P.acc; YEL = P.a2; ORG = P.a3;
   useFonts();
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   // flash branco nos cortes para luz (como na referência)
   const flash = interpolate(frame, [S(6.45), S(6.5), S(6.62)], [0, 0.9, 0], cl) + interpolate(frame, [S(4.3), S(4.33), S(4.42)], [0, 0.22, 0], cl);
   return (
-    <AbsoluteFill style={{ background: '#000' }}>
+    <AbsoluteFill style={{ background: P.bg }}>
       {SHOTS.map(([a, b, C], i) => (
         <Sequence key={i} from={S(a)} durationInFrames={S(b) - S(a)}>
           <Whip i={i} dur={S(b) - S(a)}><C feed={feed} /></Whip>
