@@ -73,17 +73,35 @@ async function falRun(model, key, body, timeout = 180000) {
       if (res.ok || res.status >= 500) { falSpend.usd += c; counted = true; }
       if (!res.ok) {
         const err = new Error(`fal ${model} ${res.status}: ${txt.slice(0, 200)}`);
+        // filtro de conteúdo do fal (422 content_policy_violation): NÃO derruba o vídeo; quem chamou tenta um prompt mais leve
+        if (res.status === 422 && /content_policy|content checker|flagged/i.test(txt)) throw Object.assign(err, { policy: true });
         if ([401, 402, 403, 422].includes(res.status)) throw Object.assign(err, { fatal: true });
         throw err;
       }
       return JSON.parse(txt);
     } catch (e) {
       if (!counted && !/^fal .* 4\d\d:/.test(e.message)) falSpend.usd += c; // timeout/rede: pode ter sido cobrado
-      if (e.fatal || i === 2) throw e;
+      if (e.fatal || e.policy || i === 2) throw e;
       console.error('fal retry', e.message);
       await new Promise((r) => setTimeout(r, 4000));
     }
   }
+}
+
+// palavras que costumam disparar o filtro do fal (violência, ferimento, hospital, bebida, criança em perigo...): saem do prompt na 2ª tentativa
+const RISKY = /\b(blood\w*|bleed\w*|wound\w*|injur\w*|gun\w*|weapon\w*|knife|knives|kill\w*|dead|death|die|dying|corpse|violen\w*|fight\w*|punch\w*|slap\w*|hit\w*|attack\w*|abus\w*|drunk|alcohol|beer|whisk\w*|drug\w*|cigar\w*|smok\w*|naked|nude|undress\w*|bed|bedroom|shower|bath\w*|hospital|ICU|surgery|sick|ill|disease|cancer|suicid\w*|crying child|scream\w*|terrified|horror|police|arrest\w*|steal\w*|thief|robb\w*|money|cash|bills?|gambl\w*|casino)\b/gi;
+const soften = (t) => String(t || '').replace(RISKY, '').replace(/\s{2,}/g, ' ').trim();
+const SAFE = 'Wholesome, family-friendly animated movie scene for all ages; no violence, no injury, nothing scary.';
+/** Tenta o pedido; se o filtro do fal barrar, tenta as versões mais leves em ordem. */
+async function falSafe(model, key, bodies, label, timeout) {
+  let last;
+  for (let k = 0; k < bodies.length; k++) {
+    try { return await falRun(model, key, bodies[k], timeout); } catch (e) {
+      if (!e.policy) throw e;
+      last = e; console.error(`${label}: filtro de conteúdo do fal barrou (tentativa ${k + 1}/${bodies.length})${k + 1 < bodies.length ? ', tentando prompt mais leve' : ''}`);
+    }
+  }
+  throw last;
 }
 
 async function download(url, file) {
@@ -179,7 +197,12 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   // 1) folha de referência de cada personagem (mantém o rosto igual em todos os cortes)
   const refs = {};
   await pool(script.characters, 3, async (c) => {
-    const r = await falRun(imgModel, key, { prompt: `${STYLE}. Character reference: full body, front view, neutral expression, plain soft background. ${c.look}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+    const b = (look) => ({ prompt: `${STYLE}. ${SAFE} Character reference: full body, front view, friendly neutral expression, fully clothed in casual everyday clothes, plain soft background. ${look}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+    let r;
+    try { r = await falSafe(imgModel, key, [b(c.look), b(soften(c.look))], `personagem ${c.name}`); } catch (e) {
+      if (!e.policy) throw e;
+      warns.push(`personagem ${c.name} sem folha de referência (filtro do fal)`); return; // os cortes saem pela descrição do look
+    }
     const url = r.images?.[0]?.url;
     if (!url) throw new Error('sem imagem do personagem ' + c.name);
     refs[c.name.toLowerCase()] = url;
@@ -195,9 +218,11 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
     const LIGHT = { vermelho: 'dramatic red lighting from a screen washing over the face, tense mood', verde: 'bright green glow from a screen lighting the face, euphoric mood', frio: 'cold blue desaturated lighting, sad mood', quente: 'warm golden cozy lighting' };
     const screens = /screen|phone|monitor|laptop|tv|notification|celular|tela/i.test(sh.image_prompt) ? ' Any screen shows only abstract shapes, charts or blurred UI, no readable text or numbers.' : '';
     const prompt = `${STYLE}. ${sh.image_prompt}.${LIGHT[sh.light] ? ` ${LIGHT[sh.light]}.` : ''}${screens} Strong, specific facial expression for this moment (not neutral)${cast ? `. Characters (keep the same identity, face shape, hair and clothes as in the reference images, but NOT the same expression or pose): ${cast}` : ''}`;
-    const r = withRefs.length
-      ? await falRun(editModel, key, { prompt, image_urls: withRefs.map((n) => refs[n]), aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' })
-      : await falRun(imgModel, key, { prompt, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+    // 2ª tentativa: mesma cena sem as palavras de risco; 3ª: só os personagens no cenário com a emoção (o corte nunca derruba o vídeo)
+    const soft = `${STYLE}. ${SAFE} ${soften(sh.image_prompt)}.${LIGHT[sh.light] ? ` ${LIGHT[sh.light]}.` : ''}${screens}${cast ? ` Characters (same identity as the reference images): ${soften(cast)}` : ''}`;
+    const plain = `${STYLE}. ${SAFE} Medium close-up of the characters talking, expressive faces, simple everyday setting.${cast ? ` Characters (same identity as the reference images): ${soften(cast)}` : ''}`;
+    const body = (pr) => (withRefs.length ? { prompt: pr, image_urls: withRefs.map((n) => refs[n]), aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' } : { prompt: pr, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg' });
+    const r = await falSafe(withRefs.length ? editModel : imgModel, key, [body(prompt), body(soft), body(plain)], `corte ${i + 1}`);
     const url = r.images?.[0]?.url;
     if (!url) throw new Error('sem imagem');
     await download(url, path.join(dir, `s${i}.jpg`));
@@ -232,7 +257,8 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
       const body = veo
         ? { prompt, image_url: urls[i], aspect_ratio: '9:16', duration: `${sh.dur || 4}s`, generate_audio: talks || !sh.type, resolution: '720p' }
         : { prompt, image_url: urls[i], duration: '5' };
-      const r = await falRun(vidModel, key, body, 420000);
+      const softBody = veo ? { ...body, prompt: `${SAFE} ${soften(sh.motion || 'characters talk naturally, camera slowly pushes in')}. ${acting} ${speech} No background music, no subtitles, no text on screen. Pixar-style 3D animated movie` } : body;
+      const r = await falSafe(vidModel, key, [body, softBody], `clipe ${i + 1}`, 420000);
       const url = r.video?.url;
       if (!url) throw new Error('sem vídeo');
       await download(url, path.join(dir, `s${i}.mp4`));
@@ -289,7 +315,8 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
     const file = path.join(dir, `s${i}.jpg`);
     for (let t = 0; t < 2; t++) {
       const base = script.mascotRefs?.length ? script.mascotRefs.slice(0, 1) : origRef ? [refUrl, origRef] : [refUrl];
-      const r = await falRun(editModel, key, { prompt: t ? `${prompt} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : prompt, image_urls: anchor ? [...base, anchor] : base, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
+      const mb = (pr) => ({ prompt: t ? `${pr} TALL VERTICAL PORTRAIT 9:16 composition, taller than wide.` : pr, image_urls: anchor ? [...base, anchor] : base, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
+      const r = await falSafe(editModel, key, [mb(prompt), mb(prompt.replace(sh.image_prompt, soften(sh.image_prompt))), mb(`${CLAY}. ${set} The same orange toy mascot from the reference, ${MOODS[sh.mood] || MOODS.normal}, in the middle of the set. ${LOCK} No text anywhere.`)], `cena ${i + 1}`);
       const url = r.images?.[0]?.url;
       if (!url) throw new Error('sem imagem');
       await download(url, file);
