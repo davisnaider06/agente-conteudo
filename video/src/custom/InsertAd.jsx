@@ -197,10 +197,12 @@ function Icon({ size = 1, tex }) {
 // ---------- câmera dos planos 1 a 6 ----------
 const PH_END = { x: -0.06, y: -0.22, z: 0.03 }; // pose do celular depois do voo
 function phonePose(t) {
-  const k = interpolate(t, [0, 0.95], [0, 1], { ...cl, easing: easeOut });
+  // fluidez: chega devagar até 1.3s (cubic out, não para de repente) e segue com uma deriva que nunca zera
+  const k = interpolate(t, [0, 1.3], [0, 1], { ...cl, easing: Easing.out(Easing.cubic) });
+  const d = Math.max(0, t - 0.6);
   return {
-    pos: [interpolate(k, [0, 1], [-1.2, 0]), interpolate(k, [0, 1], [0.6, 0]), interpolate(k, [0, 1], [-38, 0])],
-    rot: [interpolate(k, [0, 1], [1.1, PH_END.x]), interpolate(k, [0, 1], [PH_END.y + Math.PI * 5, PH_END.y]), interpolate(k, [0, 1], [0.9, PH_END.z])],
+    pos: [interpolate(k, [0, 1], [-1.2, 0]), interpolate(k, [0, 1], [0.6, 0]) + Math.sin(t * 1.7) * 0.03, interpolate(k, [0, 1], [-38, 0])],
+    rot: [interpolate(k, [0, 1], [1.1, PH_END.x]) + d * 0.08, interpolate(k, [0, 1], [PH_END.y + Math.PI * 5, PH_END.y]) + Math.sin(d * 1.4) * 0.12, interpolate(k, [0, 1], [0.9, PH_END.z]) - d * 0.05],
   };
 }
 const KF = [ // tempo, posição e alvo da câmera no espaço do celular
@@ -213,6 +215,18 @@ const KF = [ // tempo, posição e alvo da câmera no espaço do celular
   [3.45, [0.04, 0.27, 0.36], [-0.25, 0.54, 0.05]],
   [4.25, [0.02, 0.18, 0.66], [-0.25, 0.6, 0.18]],
 ];
+/** Tempo -> posição na curva (0..1) por Hermite monótono: velocidade contínua, a câmera nunca para entre keyframes. */
+const camU = (() => {
+  const T = KF.map((k) => k[0]), n = T.length, U = T.map((_, i) => i / (n - 1));
+  const dl = T.slice(0, -1).map((_, i) => (U[i + 1] - U[i]) / (T[i + 1] - T[i]));
+  const m = T.map((_, i) => (i === 0 ? dl[0] * 0.6 : i === n - 1 ? dl[n - 2] * 0.35 : (dl[i - 1] * dl[i] <= 0 ? 0 : (2 * dl[i - 1] * dl[i]) / (dl[i - 1] + dl[i]))));
+  return (t) => {
+    if (t <= T[0]) return 0; if (t >= T[n - 1]) return 1;
+    let i = 0; while (t > T[i + 1]) i++;
+    const h = T[i + 1] - T[i], x = (t - T[i]) / h, x2 = x * x, x3 = x2 * x;
+    return (2 * x3 - 3 * x2 + 1) * U[i] + (x3 - 2 * x2 + x) * h * m[i] + (-2 * x3 + 3 * x2) * U[i + 1] + (x3 - x2) * h * m[i + 1];
+  };
+})();
 function CamRig({ t }) {
   const { camera } = useThree();
   const { pos, rot } = phonePose(t);
@@ -222,9 +236,7 @@ function CamRig({ t }) {
   const p0 = new THREE.Vector3(0, 0, 7.2).applyMatrix4(inv), l0 = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
   const pts = KF.map((k, i) => (i === 0 ? p0 : new THREE.Vector3(...k[1]))), lks = KF.map((k, i) => (i === 0 ? l0 : new THREE.Vector3(...k[2])));
   const cp = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), cl2 = new THREE.CatmullRomCurve3(lks, false, 'centripetal');
-  let i = KF.findIndex((k, j) => t < (KF[j + 1]?.[0] ?? 1e9)); if (i < 0 || i >= KF.length - 1) i = KF.length - 2;
-  const fr = easeIO(Math.min(1, (t - KF[i][0]) / (KF[i + 1][0] - KF[i][0])));
-  const u = (i + fr) / (KF.length - 1);
+  const u = camU(t);
   camera.position.copy(cp.getPoint(u).applyMatrix4(M));
   camera.up.set(0, 1, 0).applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)));
   camera.lookAt(cl2.getPoint(u).applyMatrix4(M));
@@ -232,6 +244,33 @@ function CamRig({ t }) {
   return null;
 }
 
+/** Posts do feed descolam da tela e sobem em 3D; a câmera atravessa eles. */
+function PopTiles({ tex, t }) {
+  const tiles = useMemo(() => {
+    if (!tex) return [];
+    const gw = (SW - 8) / 3, gh = gw * 1.33, gy = 1470;
+    return [0, 1, 2, 3, 4].map((k) => {
+      const x = (k % 3) * (gw + 4), y = gy + Math.floor(k / 3) * (gh + 4);
+      const m = tex.clone(); m.repeat.set(gw / SW, gh / SH); m.offset.set(x / SW, 1 - (y + gh) / SH); m.needsUpdate = true;
+      const [cx, cy] = scr(x + gw / 2, y + gh / 2);
+      return { m, cx, cy, w: (gw / SW) * SCR_W, h: (gh / SH) * SCR_H, k };
+    });
+  }, [tex]);
+  return tiles.map(({ m, cx, cy, w, h, k }) => {
+    const a = 1.25 + [0, 0.08, 0.04, 0.12, 0.16][k];
+    const p = interpolate(t, [a, a + 0.55], [0, 1], { ...cl, easing: Easing.out(Easing.cubic) });
+    const drift = Math.max(0, t - a - 0.55);
+    const fade = interpolate(t, [2.3, 2.6], [1, 0], cl);
+    if (p <= 0 || fade <= 0) return null;
+    const sx = [-1, 0, 1][k % 3];
+    return (
+      <mesh key={k} position={[cx + sx * p * 0.05, cy + p * 0.04, 0.056 + p * (0.16 + (k % 3) * 0.05) + drift * 0.08]} rotation={[-0.55 * p, sx * 0.35 * p, sx * 0.12 * p]}>
+        <planeGeometry args={[w, h]} />
+        <meshBasicMaterial map={m} toneMapped={false} transparent opacity={fade} side={THREE.DoubleSide} />
+      </mesh>
+    );
+  });
+}
 function PhoneShot({ feed }) {
   const f = useCurrentFrame();
   const t = f / FPS;
@@ -259,6 +298,7 @@ function PhoneShot({ feed }) {
           <pointLight position={[2.5, -1, 1.5]} intensity={18} color="#ff6a50" distance={10} />
           <group position={pos} rotation={rot}>
             <Phone tex={tex} />
+            <PopTiles tex={tex} t={t} />
             {/* plano 6: o avatar vira ícone 3D com anéis */}
             {pop > 0 ? (
               <group position={[ax, ay, 0.055]}>
@@ -365,16 +405,18 @@ function TypeShot() {
   const f = useCurrentFrame(); // relativo a 6.45s
   const g = (s) => S(s - 6.45);
   // câmera: sobe e vai para a esquerda conforme as palavras entram
-  const camX = interpolate(f, [g(6.5), g(7.2), g(7.6), g(8.1)], [120, 60, -260, -560], { ...cl, easing: easeIO });
-  const camY = interpolate(f, [g(6.5), g(7.2), g(7.6), g(8.1)], [220, 40, -230, -420], { ...cl, easing: easeIO });
-  const rot = interpolate(f, [0, g(8.15)], [-18, -8]);
+  const sm = { extrapolateLeft: 'extend', extrapolateRight: 'extend' };
+  const camX = interpolate(f, [0, g(7.2), g(7.6), g(8.15)], [150, 60, -230, -600], sm);
+  const camY = interpolate(f, [0, g(7.2), g(7.6), g(8.15)], [260, 50, -200, -440], sm);
+  const rot = interpolate(f, [0, g(8.15)], [-18, -6]);
+  const push = 1 + f * 0.0045;
   const box = it(f, g(7.0), g(7.15), 0, 1, easeOut);
   const red = it(f, g(7.3), g(7.42), 0, 1, easeOut);
   const big = { fontFamily: FONT, fontWeight: 800, fontSize: 230, letterSpacing: -9, color: INK, lineHeight: 0.92, whiteSpace: 'nowrap' };
   return (
     <Projector>
       <AbsoluteFill style={{ perspective: 1400 }}>
-        <div style={{ position: 'absolute', left: 140, top: 640, transform: `translate(${camX}px, ${camY}px) rotateX(18deg) rotateY(14deg) rotateZ(${rot}deg)`, transformOrigin: '20% 50%' }}>
+        <div style={{ position: 'absolute', left: 140, top: 640, transform: `translate(${camX}px, ${camY}px) scale(${push}) rotateX(18deg) rotateY(${14 - f * 0.08}deg) rotateZ(${rot}deg)`, transformOrigin: '20% 50%' }}>
           <div style={big}><Typed text="dê" f={f} at={g(6.5)} cps={9} /></div>
           <div style={{ ...big, marginLeft: 130, marginTop: 6 }}>
             <span style={{ position: 'relative', display: 'inline-block', padding: '0 34px 10px', fontSize: 180 }}>
@@ -416,7 +458,7 @@ function WatchShot() {
     <Projector shape={interpolate(f, [0, 6], [0.7, 1], cl)}>
       {defs}
       <AbsoluteFill style={{ perspective: 1400 }}>
-        <div style={{ position: 'absolute', left: 120, top: 660 - rise * 300, transform: `rotateY(16deg) rotateZ(${tilt}deg)`, filter: rise > 0.1 ? flt : undefined }}>
+        <div style={{ position: 'absolute', left: 120, top: 660 - rise * 300, transform: `translateX(${-f * 3}px) scale(${1 + f * 0.005}) rotateY(${16 - f * 0.15}deg) rotateZ(${tilt}deg)`, filter: rise > 0.1 ? flt : undefined }}>
           <div style={big}><Typed text="veja" f={f} at={1} cps={24} /></div>
           <div style={{ ...big, marginLeft: 70 }}><Typed text="uma ideia" f={f} at={5} cps={30} /></div>
           <div style={{ ...big, color: RED, marginTop: 300, opacity: it(f, S(0.3), S(0.4), 0, 1) }}>vi</div>
@@ -449,13 +491,15 @@ function AliveShot() {
 function LinesShot() {
   const f = useCurrentFrame(); // relativo a 9.8
   const g = (s) => S(s - 9.8);
-  const camY = interpolate(f, [0, g(10.9), g(11.4)], [0, -40, -300], { ...cl, easing: easeIO });
-  const camX = interpolate(f, [0, g(10.9), g(11.4)], [40, 0, -120], { ...cl, easing: easeIO });
+  const sm = { extrapolateLeft: 'clamp', extrapolateRight: 'extend' };
+  const camY = interpolate(f, [0, g(10.9), g(11.4)], [60, -60, -300], sm);
+  const camX = interpolate(f, [0, g(10.9), g(11.4)], [60, -30, -140], sm);
+  const push = 1 + f * 0.004;
   const out = it(f, g(11.25), g(11.4), 0, 1);
   const letters = 'CINEMA'.split('');
   return (
     <AbsoluteFill style={{ background: '#000', perspective: 1200 }}>
-      <div style={{ position: 'absolute', left: 50, top: 640, width: 1500, whiteSpace: 'nowrap', transform: `translate(${camX}px, ${camY}px) rotateX(14deg) rotateY(-12deg) rotateZ(-5deg)`, opacity: 1 - out * 0.3 }}>
+      <div style={{ position: 'absolute', left: 50, top: 640, width: 1500, whiteSpace: 'nowrap', transform: `translate(${camX}px, ${camY}px) scale(${push}) rotateX(14deg) rotateY(${-12 + f * 0.12}deg) rotateZ(${-5 + f * 0.04}deg)`, transformOrigin: '30% 40%', opacity: 1 - out * 0.3 }}>
         <div><GlowWord text="Uma" f={f} at={0} size={178} grad /><span style={{ display: 'inline-block', width: 40 }} /><GlowWord text="frase" f={f} at={g(10.0)} size={178} grad /></div>
         <div style={{ marginLeft: 90, marginTop: -14 }}><GlowWord text="vira cena" f={f} at={g(10.15)} size={140} color={RED} /></div>
         <div style={{ marginLeft: 330, marginTop: -6 }}><GlowWord text="com IA" f={f} at={g(10.9)} size={120} color="#fff" style={{ textShadow: '0 0 18px #fff8, 0 0 40px #fff3' }} /></div>
@@ -489,8 +533,8 @@ function MarcaShot() {
   const words = ['pra', 'sua', 'marca'];
   return (
     <AbsoluteFill style={{ background: '#000' }}>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 860, textAlign: 'center', whiteSpace: 'nowrap', opacity: 1 - out, filter: out > 0 ? `blur(${out * 14}px)` : undefined, transform: `scale(${1 + f * 0.003})` }}>
-        {words.map((w, i) => <span key={i} style={{ marginRight: 22, whiteSpace: 'nowrap' }}><GlowWord text={w} f={f} at={[0, 4, 9][i]} size={124} /></span>)}
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 860, textAlign: 'center', whiteSpace: 'nowrap', opacity: 1 - out, filter: out > 0 ? `blur(${out * 14}px)` : undefined, transform: `translateX(${50 - f * 1.4}px) scale(${1 + f * 0.005}) rotate(${-3 + f * 0.05}deg)` }}>
+        {words.map((w, i) => <span key={i} style={{ marginRight: 22, whiteSpace: 'nowrap' }}><GlowWord text={w} f={f} at={[0, 4, 9][i]} size={146} /></span>)}
       </div>
       {/* barras cromadas curvas passando na frente */}
       {f >= g(12.35) ? Array.from({ length: 8 }, (_, k) => {
@@ -509,7 +553,7 @@ function LogoShot() {
   const tag = it(f, S(0.4), S(0.75), 0, 1, easeOut);
   return (
     <AbsoluteFill style={{ background: '#000' }}>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 830, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 34, opacity: a, filter: a < 0.98 ? `blur(${(1 - a) * 26}px)` : undefined, transform: `scale(${1.08 - a * 0.08})` }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 830, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 34, opacity: a, filter: a < 0.98 ? `blur(${(1 - a) * 26}px)` : undefined, transform: `scale(${1.08 - a * 0.08 + f * 0.0007})` }}>
         <div style={{ width: 150, height: 150, borderRadius: 40, background: RED, boxShadow: bloom(RED, 40), display: 'grid', placeItems: 'center' }}>
           <svg width="110" height="110" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="#fff" strokeWidth="2" /><path d="M9.6 7.6l6.4 4.4-6.4 4.4z" fill="#fff" /></svg>
         </div>
@@ -521,6 +565,24 @@ function LogoShot() {
 }
 
 // ---------- montagem ----------
+/** Transição em chicote: o plano sai deslizando com rastro e o próximo entra na mesma direção, sem corte seco. */
+const WHIP_DIR = [[0, -1], [-1, 0], [0, -1], [-1, 0], [0, -1], [-1, 0], [0, -1], [-1, 0], [0, 0]]; // direção da saída de cada plano
+function Whip({ i, dur, children }) {
+  const f = useCurrentFrame();
+  const N = 4;
+  const [ix, iy] = i > 0 ? WHIP_DIR[i - 1] : [0, 0];
+  const [ox, oy] = WHIP_DIR[i];
+  const inK = i > 0 ? interpolate(f, [0, N], [1, 0], { ...cl, easing: Easing.out(Easing.cubic) }) : 0;
+  const outK = i < SHOTS.length - 1 ? interpolate(f, [dur - N, dur], [0, 1], { ...cl, easing: Easing.in(Easing.cubic) }) : 0;
+  const dx = (-ix * inK + ox * outK) * 260, dy = (-iy * inK + oy * outK) * 360;
+  const bx = Math.abs(ix * inK + ox * outK) * 34, by = Math.abs(iy * inK + oy * outK) * 34;
+  const [defs, flt] = dirBlur(`whip${i}`, bx, by);
+  return (
+    <AbsoluteFill style={{ transform: dx || dy ? `translate(${-dx}px, ${-dy}px) scale(${1 + (inK + outK) * 0.06})` : undefined, filter: flt }}>
+      {defs}{children}
+    </AbsoluteFill>
+  );
+}
 const SHOTS = [
   [0, 4.3, PhoneShot], [4.3, 6.45, IconShot], [6.45, 8.15, TypeShot], [8.15, 8.6, PillShot], [8.6, 9.3, WatchShot],
   [9.3, 9.8, AliveShot], [9.8, 11.9, LinesShot], [11.9, 13.0, MarcaShot], [13.0, 15.6, LogoShot],
@@ -537,7 +599,7 @@ export const InsertAd = ({ feed = [], music }) => {
     <AbsoluteFill style={{ background: '#000' }}>
       {SHOTS.map(([a, b, C], i) => (
         <Sequence key={i} from={S(a)} durationInFrames={S(b) - S(a)}>
-          <C feed={feed} />
+          <Whip i={i} dur={S(b) - S(a)}><C feed={feed} /></Whip>
         </Sequence>
       ))}
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 48%, transparent 58%, #000000aa 100%)', pointerEvents: 'none' }} />
