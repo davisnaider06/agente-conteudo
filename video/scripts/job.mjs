@@ -82,7 +82,9 @@ try {
     const rot = path.join(dir, 'roteiro.txt');
     const lines = fs.readFileSync(rot, 'utf8').split('\n').map((l) => l.split('|')[0].trim()).filter(Boolean);
     // texto só para a voz: sem aspas e sem CAIXA ALTA (sai soletrado); a legenda usa o roteiro original
-    const speech = lines.join(' ').replace(/[\"“”‘’']/g, '').replace(/\b[A-ZÀ-Ú]{3,}\b/g, (w) => w.toLowerCase());
+    let speech = lines.join(' ').replace(/[\"“”‘’']/g, '').replace(/\b[A-ZÀ-Ú]{3,}\b/g, (w) => w.toLowerCase());
+    // meta.say: como pronunciar termos que a voz lê errado ("2D" -> "dois dê"); só na voz, a legenda segue o roteiro
+    for (const [k, v] of Object.entries(meta.say || {})) speech = speech.split(k).join(v);
     const tmp = path.join(ROOT, 'out', 'custom');
     fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
     fs.rmSync(PUB, { recursive: true, force: true }); fs.mkdirSync(PUB, { recursive: true });
@@ -101,6 +103,8 @@ try {
     const wf = path.join(tmp, 'words-all.json');
     fs.writeFileSync(wf, JSON.stringify(words));
     execFileSync('python3', [path.join(ROOT, 'scripts', 'custom_prep.py'), rot, mp3, wf, PUB], { stdio: 'inherit' });
+    // imagens próprias do vídeo (ex.: logo.png do cliente) vão para public/
+    for (const fn of fs.readdirSync(dir)) if (/\.(png|jpe?g|webp|svg)$/i.test(fn)) fs.copyFileSync(path.join(dir, fn), path.join(PUB, fn));
     execFileSync('node', [path.join(ROOT, 'scripts', 'custom_render.mjs'), meta.comp, PUB, OUT], { stdio: 'inherit' });
     const warns = fs.existsSync(path.join(tmp, 'warnings.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'warnings.json'), 'utf8')) : [];
     if (jobUrl) await send(warns.length ? `${jobUrl}&warn=${encodeURIComponent(warns.join(' | ').slice(0, 400))}` : jobUrl, fs.readFileSync(OUT), 'video/mp4');
