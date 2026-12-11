@@ -167,6 +167,9 @@ async function produceReel(bot, chatId, client, opts, only) {
   const cur = state.reels[client.id];
   if (!opts.previous && cur && ['rendering', 'publishing'].includes(cur.status) && !stale(cur))
     return bot.api.sendMessage(chatId, '⏳ Ainda estou terminando o reel anterior dessa marca. Espere ele chegar e aprove ou descarte.');
+  // reel manual não pode apagar o reel da agenda já pronto/agendado (cada marca guarda 1 reel por vez)
+  if (!opts.previous && !opts.slot && cur?.slot && ['ready', 'scheduled'].includes(cur.status))
+    return bot.api.sendMessage(chatId, `📅 Essa marca tem o reel da agenda de ${fmtSlot(cur.slot)} esperando a postagem. Faça o reel manual em outro cliente (/cliente) ou depois que ele for postado.`);
   try {
     assertCanSpend();
     if (opts.previous) {
