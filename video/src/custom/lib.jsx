@@ -10,14 +10,27 @@ import {
 
 export const THEMES = {
   creme: { name: 'creme', bg: '#F3EEE3', ink: '#141414', accent: '#FF6A1A', onAccent: '#FFFFFF', surface: '#FFFFFF', soft: '#EDE6DA', paper: '#FBF8F2', muted: '#6E6458', line: '#141414', glow: '#00B8FF' },
-  tech: { name: 'tech', bg: '#060B1A', ink: '#EAF2FF', accent: '#2F8BFF', onAccent: '#FFFFFF', surface: '#0E1830', soft: '#16233F', paper: '#0B1428', muted: '#8EA3C4', line: '#2F8BFF', glow: '#00E0FF' },
+  tech: { name: 'tech', dark: true, halo: '#0E1E44', bg: '#060B1A', ink: '#EAF2FF', accent: '#2F8BFF', onAccent: '#FFFFFF', surface: '#0E1830', soft: '#16233F', paper: '#0B1428', muted: '#8EA3C4', line: '#2F8BFF', glow: '#00E0FF' },
+  // variações (11/12, pedido do Davi: o motion não fica preso ao creme). Mesmos campos; escuras usam o cartão com brilho, claras o de borda preta.
+  hud: { name: 'hud', dark: true, halo: '#0A2A33', bg: '#03080D', ink: '#E6FAFF', accent: '#19D3F0', onAccent: '#021014', surface: '#0A1720', soft: '#0F2230', paper: '#071219', muted: '#7FA7B6', line: '#19D3F0', glow: '#6CF2FF' },
+  noir: { name: 'noir', dark: true, halo: '#2A1508', bg: '#0D0D0F', ink: '#F5F0E8', accent: '#FF6A1A', onAccent: '#FFFFFF', surface: '#18181B', soft: '#222226', paper: '#131316', muted: '#A39C91', line: '#FF6A1A', glow: '#FFB070' },
+  menta: { name: 'menta', bg: '#E8F1EB', ink: '#0F1F18', accent: '#0E9F68', onAccent: '#FFFFFF', surface: '#FFFFFF', soft: '#D9E9DF', paper: '#F4FAF6', muted: '#56705F', line: '#0F1F18', glow: '#00C2A8' },
+  lilas: { name: 'lilas', bg: '#EEEAF7', ink: '#161228', accent: '#6A3CFF', onAccent: '#FFFFFF', surface: '#FFFFFF', soft: '#E1DAF2', paper: '#F7F5FC', muted: '#625C7A', line: '#161228', glow: '#FF5FA8' },
 };
+/** Paleta do motion sob medida: varia por vídeo (hash do título) entre as aprovadas na lista; 'tech' da marca continua mandando. */
+export const MOTION_THEMES = ['creme', 'hud', 'noir', 'menta', 'lilas', 'tech'];
+export function pickTheme(title = '', list = MOTION_THEMES) {
+  const ok = list.filter((n) => THEMES[n]);
+  if (!ok.length) return 'creme';
+  const h = [...String(title)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  return ok[h % ok.length];
+}
 export const FONT = 'Archivo', MONO = 'IBM Plex Mono';
 export const cl = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 export const ease = Easing.bezier(0.22, 1, 0.36, 1);
 export const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 /** Cartão base: creme = branco, borda preta grossa, sombra dura; tech = painel azul escuro com borda e brilho. */
-export const card = (T) => (T.name === 'tech'
+export const card = (T) => (T.dark
   ? { background: T.surface, border: `3px solid ${T.line}`, boxShadow: `0 0 0 1px ${T.line}33, 0 0 46px ${T.line}55`, borderRadius: 28 }
   : { background: T.surface, border: `5px solid ${T.ink}`, boxShadow: `12px 12px 0 ${T.ink}`, borderRadius: 30 });
 
@@ -81,14 +94,14 @@ export function Wave({ T, frame, n = 26, h = 70, playing = true, progress = 1 })
 
 /** Mascote adesivo da marca (public/mascot.png) flutuando. */
 export const Mascot = ({ T, size = 220, frame = 0, style }) => (
-  <Img src={staticFile('mascot.png')} style={{ width: size, transform: `translateY(${Math.sin(frame / 9) * 6}px) rotate(${Math.sin(frame / 14) * 3}deg)`, filter: `drop-shadow(8px 8px 0 ${T.name === 'tech' ? T.line + '88' : T.ink})`, ...style }} />
+  <Img src={staticFile('mascot.png')} style={{ width: size, transform: `translateY(${Math.sin(frame / 9) * 6}px) rotate(${Math.sin(frame / 14) * 3}deg)`, filter: `drop-shadow(8px 8px 0 ${T.dark ? T.line + '88' : T.ink})`, ...style }} />
 );
 
 /** Moldura de celular (tela 9:16) com conteúdo dentro. */
 export function Phone({ T, width = 420, children, style }) {
   const h = width * 2.05;
   return (
-    <div style={{ width, height: h, borderRadius: width * 0.13, background: T.name === 'tech' ? '#02050D' : T.ink, padding: width * 0.035, boxShadow: T.name === 'tech' ? `0 0 60px ${T.line}66` : `14px 14px 0 ${T.accent}`, position: 'relative', ...style }}>
+    <div style={{ width, height: h, borderRadius: width * 0.13, background: T.dark ? '#02050D' : T.ink, padding: width * 0.035, boxShadow: T.dark ? `0 0 60px ${T.line}66` : `14px 14px 0 ${T.accent}`, position: 'relative', ...style }}>
       <div style={{ width: '100%', height: '100%', borderRadius: width * 0.1, overflow: 'hidden', background: T.paper, position: 'relative' }}>{children}</div>
       <div style={{ position: 'absolute', top: width * 0.06, left: '50%', width: width * 0.28, height: width * 0.06, marginLeft: -width * 0.14, borderRadius: 20, background: '#000' }} />
     </div>
@@ -119,7 +132,7 @@ export function Caption({ T, keys, scene, frame, fps, top = 1180 }) {
   return (
     <div style={{ position: 'absolute', left: 70, right: 70, top, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignContent: 'flex-start',
       columnGap: '0.26em', rowGap: 10, fontFamily: FONT, fontWeight: 800, fontSize: 92, lineHeight: 1.06, letterSpacing: -1.5, color: T.ink,
-      opacity: 1 - leave, filter: `blur(${leave * 14}px)`, transform: `translateY(${-leave * 40}px)`, textShadow: T.name === 'tech' ? `0 0 24px ${T.bg}` : undefined }}>
+      opacity: 1 - leave, filter: `blur(${leave * 14}px)`, transform: `translateY(${-leave * 40}px)`, textShadow: T.dark ? `0 0 24px ${T.bg}` : undefined }}>
       {p.map((w, i) => {
         const f = (t - w.start) * fps + 3;
         const a = interpolate(f, [0, 8], [0, 1], { ...cl, easing: ease });
@@ -165,9 +178,9 @@ function Hud({ T, label, frame, fps, n, sceneIdx }) {
 }
 
 function Backdrop({ T, frame }) {
-  const tech = T.name === 'tech';
+  const tech = T.dark;
   return (
-    <AbsoluteFill style={{ background: tech ? `radial-gradient(circle at 50% 35%, #0E1E44 0%, ${T.bg} 70%)` : T.bg, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ background: tech ? `radial-gradient(circle at 50% 35%, ${T.halo || '#0E1E44'} 0%, ${T.bg} 70%)` : T.bg, overflow: 'hidden' }}>
       {tech
         ? <AbsoluteFill style={{ backgroundImage: `linear-gradient(${T.line}22 2px, transparent 2px), linear-gradient(90deg, ${T.line}22 2px, transparent 2px)`, backgroundSize: '72px 72px', backgroundPosition: `0px ${frame * 0.8}px` }} />
         : <AbsoluteFill style={{ backgroundImage: `radial-gradient(${T.ink}38 2.4px, transparent 2.6px)`, backgroundSize: '44px 44px', backgroundPosition: `${frame * 0.4}px ${frame * 0.9}px` }} />}
@@ -199,7 +212,7 @@ function Camera({ children, local, len, idx, fps }) {
 function Glitch({ T, local, idx }) {
   if (idx === 0 || local > 5) return null;
   return (
-    <AbsoluteFill style={{ pointerEvents: 'none', mixBlendMode: T.name === 'tech' ? 'screen' : 'multiply' }}>
+    <AbsoluteFill style={{ pointerEvents: 'none', mixBlendMode: T.dark ? 'screen' : 'multiply' }}>
       {Array.from({ length: 4 }, (_, k) => {
         const y = random(`g${idx}-${local}-${k}`) * 1920, h = 6 + random(`h${idx}-${local}-${k}`) * 34;
         return <div key={k} style={{ position: 'absolute', left: 0, right: 0, top: y, height: h, background: k % 2 ? T.accent : T.glow, opacity: 0.4, transform: `translateX(${(random(`x${idx}-${local}-${k}`) - 0.5) * 160}px)` }} />;

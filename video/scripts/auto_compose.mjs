@@ -36,7 +36,8 @@ CONTRATO DO ARQUIVO (obrigatório):
 - export const SCENES = [S1, S2, ...]  // EXATAMENTE uma entrada por fala, na ordem. No mascote/história pode ser null numa fala sem elemento.
 - Cada cena é um componente React ({ scene, fps, T, len }) => JSX. Dentro dele, useCurrentFrame() é o quadro RELATIVO ao início da cena (0 = início da fala). scene.words = [{text,start,end}] em segundos relativos à cena. len = duração da cena em quadros (30 fps).
 - Cue de palavra: const c = cueOf(scene, fps, 'palavra', 0, fallbackSegundos). Elemento entra com inAt(frame, c - 4, fps) (mola 0->1) e toca <Sfx at={c - 4} name="pop" /> (nomes: whoosh swipe glitch impact riser pop tick type ding shutter). Use 2 a 4 SFX por cena, volume 0.3 a 0.6.
-- Cores e cartões SEMPRE pelo tema: T.bg, T.ink, T.accent (laranja #FF6A1A no creme), T.onAccent, T.surface, T.soft, T.paper, T.muted, e o estilo de cartão card(T). Nada de outras cores além de variações (transparência) dessas. Fontes: FONT (títulos, 700-900) e MONO (rótulos).
+- A paleta muda de vídeo para vídeo (creme, hud escuro ciano, noir preto e laranja, menta, lilás, tech azul): NUNCA escreva cor fixa (#hex) nem suponha fundo claro ou escuro; use T.dark (true nas escuras) quando precisar decidir. Varie também o FORMATO entre vídeos (HUD com cantoneiras e contadores, cartões empilhados, tipografia gigante palavra a palavra, linha do tempo, tela de celular, gráfico), escolhendo o que conta melhor esta fala.
+- Cores e cartões SEMPRE pelo tema: T.bg, T.ink, T.accent (a cor de destaque da paleta deste vídeo), T.onAccent, T.surface, T.soft, T.paper, T.muted, e o estilo de cartão card(T). Nada de outras cores além de variações (transparência) dessas. Fontes: FONT (títulos, 700-900) e MONO (rótulos).
 - Determinístico: proibido Math.random, Date, fetch, timers, imagens de URL. Aleatório só com random('semente') do remotion. Imagem só o mascote da marca pelo componente <Mascot T={T} frame={frame} size={...} />.
 - JavaScript/JSX puro (sem TypeScript). Arquivo completo e válido, sem "..." nem partes omitidas.
 
@@ -124,7 +125,7 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
     { type: 'text', text: `${RULES}\n\nBIBLIOTECA src/custom/lib.jsx (importe de '../lib.jsx'):\n\`\`\`jsx\n${lib}\n\`\`\`\n\nEXEMPLO DE NÍVEL (cenas do CremeFilme aprovado; ali as cores eram constantes INK/OR/WHITE e card fixo: no seu arquivo use T.* e card(T)):\n\`\`\`jsx\n${exampleScenes()}\n\`\`\``, cache_control: { type: 'ephemeral' } },
   ];
   const brand = inputProps.brand || {};
-  const task = `${SAFE[k]}\n\nMARCA: ${brand.name || ''} ${brand.handle || ''}\nTÍTULO DO VÍDEO: ${inputProps.script.title || ''}\n\n${sceneTable(scenes, inputProps.script)}\n\nEscreva o arquivo Gen.jsx completo num único bloco \`\`\`jsx. Antes do bloco, em no máximo 12 linhas, diga o elemento de cada cena e em que palavra entra.`;
+  const task = `${SAFE[k]}\n\nMARCA: ${brand.name || ''} ${brand.handle || ''}\nTÍTULO DO VÍDEO: ${inputProps.script.title || ''}${k === 'motion' ? `\nPALETA DESTE VÍDEO: ${inputProps.script.theme || inputProps.brand?.style || 'creme'}` : ''}\n\n${sceneTable(scenes, inputProps.script)}\n\nEscreva o arquivo Gen.jsx completo num único bloco \`\`\`jsx. Antes do bloco, em no máximo 12 linhas, diga o elemento de cada cena e em que palavra entra.`;
   const messages = [{ role: 'user', content: task }];
   const effort = auto.effort || 'high';
 

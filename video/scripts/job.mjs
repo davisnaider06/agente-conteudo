@@ -295,6 +295,13 @@ try {
   const autoWarns = [];
   if (job.auto?.key && !job.script.render3d) {
     try {
+      // motion sob medida varia a paleta por vídeo (lista em MOTION_THEMES; 'creme' sozinho volta ao padrão antigo). Mesma conta de pickTheme em lib.jsx.
+      if (!story && !mascot && !job.script.theme && job.brand?.style !== 'tech') {
+        const list = (process.env.MOTION_THEMES || job.motionThemes || 'creme,hud,noir,menta,lilas,tech').split(',').map((x) => x.trim()).filter(Boolean);
+        const h = [...String(job.script.title || '')].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+        job.script.theme = list[h % list.length];
+        console.log(`motion sob medida: paleta ${job.script.theme}`);
+      }
       autoInfo = await composeAuto({ inputProps, pub: PUB, auto: job.auto, kind: job.script.kind || 'motion' });
       compId = 'Auto';
     } catch (e) {
