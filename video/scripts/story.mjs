@@ -135,6 +135,16 @@ export function storyTtsScenes(script) {
 }
 
 /** Gera as imagens e clipes. cfg = job.images (chave e modelos do fal). Retorna avisos. */
+// teto de gasto no fal por vídeo (pedido do Davi, 11/12): estima ANTES de gastar e, se passar, não gera nada.
+// Preços fal 12/2026: Veo 3.1 Lite 720p US$ 0,05/s com som e 0,03/s sem; nano-banana US$ 0,04/imagem.
+// Teto: FAL_MAX_USD_STORY (padrão 4,5) e FAL_MAX_USD_MASCOT (padrão 2,5).
+function falBudget(kind, imgs, clipSecsAudio, clipSecsMute, warns, log) {
+  const usd = imgs * 0.04 + clipSecsAudio * 0.05 + clipSecsMute * 0.03;
+  const cap = Number(kind === 'historia' ? process.env.FAL_MAX_USD_STORY || 4.5 : process.env.FAL_MAX_USD_MASCOT || 2.5);
+  log(`fal estimado: US$ ${usd.toFixed(2)} (${imgs} imagens, ${clipSecsAudio + clipSecsMute}s de clipe; teto US$ ${cap})`);
+  if (usd > cap) { const e = new Error(`custo estimado no fal US$ ${usd.toFixed(2)} passa do teto de US$ ${cap} por vídeo; nada foi gerado`); e.fatal = true; throw e; }
+}
+
 export async function prepareStory(script, cfg, pubDir, log = console.log) {
   const dir = path.join(pubDir, 'story');
   fs.mkdirSync(dir, { recursive: true });
@@ -152,6 +162,12 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.storyVideo || 'fal-ai/veo3.1/lite/image-to-video';
   const looks = Object.fromEntries(script.characters.map((c) => [c.name.toLowerCase(), c.look]));
+  {
+    const anim = script.shots.filter((sh) => sh.animate && sh.type !== 'cartela').slice(0, cfg.maxClips || 14);
+    const talk = (sh) => !isNarr(sh) && !!sh.line;
+    falBudget('historia', script.characters.length + script.shots.filter((sh) => sh.type !== 'cartela').length,
+      anim.filter((sh) => talk(sh) || !sh.type).reduce((a, sh) => a + (sh.dur || 4), 0), anim.filter((sh) => !(talk(sh) || !sh.type)).reduce((a, sh) => a + (sh.dur || 4), 0), warns, log);
+  }
 
   // 1) folha de referência de cada personagem (mantém o rosto igual em todos os cortes)
   const refs = {};
@@ -243,6 +259,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
+  falBudget('mascote', script.shots.length, 0, script.shots.reduce((a, sh) => a + (sh.dur || 4), 0), warns, log);
   // fotos do boneco 3D de verdade (pasta de referência): usa direto, sem gerar nem converter
   if (script.mascotRefs?.length) { script.mascotRef = script.mascotRefs[0]; }
   const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });
