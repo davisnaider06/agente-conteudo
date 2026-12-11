@@ -985,7 +985,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c || !isAdmin(ctx.chat.id)) return;
     const st = ctx.match.trim().toLowerCase();
-    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca\n/estilo historia: história animada 3D com personagens (clipes de IA com fala, ~US$2 a 3 por vídeo)\n/estilo mascote: mascote 3D da marca em massinha, título no topo, legenda palavra a palavra (~US$2 por vídeo). /estilo mascote-novo troca o mascote`);
+    if (!st) return ctx.reply(`Estilo dos reels de ${c.name}: ${kvGet(`style:${c.id}`) || 'tech'}\n\n/estilo tech: fundo da marca, brilho, visual de tecnologia\n/estilo creme: fundo creme pontilhado, cards com borda preta, legenda em caixa branca\n/estilo historia: história animada 3D com personagens (clipes de IA com fala, 1 minuto, ~US$4 por vídeo)\n/estilo mascote: mascote 3D da marca em massinha, título no topo, legenda palavra a palavra (1 minuto, ~US$2,5 por vídeo). /estilo mascote-novo troca o mascote`);
     if (st === 'mascote-novo') { kvSet(`mascot:${c.id}`, null); kvSet(`style:${c.id}`, 'mascote'); return ctx.reply('🧸 Ok, o próximo reel cria um mascote novo para a marca.'); }
     if (!['tech', 'creme', 'historia', 'mascote'].includes(st)) return ctx.reply('Use: /estilo tech, creme, historia ou mascote');
     kvSet(`style:${c.id}`, st);

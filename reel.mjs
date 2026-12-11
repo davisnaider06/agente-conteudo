@@ -8,6 +8,7 @@ import path from 'node:path';
 import { makeApi, check } from './pipeline.mjs';
 import { brandDir } from './paths.mjs';
 import { viralBlock } from './viral.mjs';
+import { storyShotSecs, falEstimate } from './falcost.mjs';
 
 const MODEL = process.env.REEL_MODEL || 'claude-sonnet-5-5'; // ~US$ 0,03 por roteiro; Haiku sai por menos de 1 centavo mas escreve pior
 
@@ -105,7 +106,16 @@ const factsBlock = (f) => (f ? `\n\nFATOS PESQUISADOS (use os nomes e números d
 const narrWords = (x) => (x.scenes || x.shots || []).reduce((n, s) => n + String(s.narration || '').split(/\s+/).filter(Boolean).length, 0);
 async function retentionPass(api, schema, r0, label, maxWords) {
   // trava de duração: vídeo longo demais perde retenção (o motion de 10/12 saiu com 88 s)
+  const minWords = Math.round(maxWords * 0.87); // padrão 57 a 63 s (~2,45 palavras/s na voz + 1 s de CTA)
   const trim = async (x) => {
+    if (narrWords(x) < minWords) {
+      try {
+        const m = await api.parse({ model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(schema) },
+          messages: [{ role: 'user', content: `Este roteiro de reel tem ${narrWords(x)} palavras de narração e o vídeo precisa ter 1 minuto: entre ${minWords} e ${maxWords} palavras. Alongue até ~${Math.round((minWords + maxWords) / 2)} palavras com conteúdo de verdade (destrinche o como, um exemplo concreto, um re-gancho), sem enrolação, mantendo gancho, virada e CTA e as frases boas. Pode acrescentar cenas. Mesmo formato JSON.\n\n${JSON.stringify(x)}` }] });
+        check(m, `${label} (alongar)`);
+        return m.parsed_output && narrWords(m.parsed_output) > narrWords(x) ? m.parsed_output : x;
+      } catch (e) { console.error('alongar falhou:', e.message); return x; }
+    }
     if (narrWords(x) <= maxWords) return x;
     try {
       const m = await api.parse({ model: MODEL, max_tokens: 16000, output_config: { effort: 'medium', format: zodOutputFormat(schema) },
@@ -138,10 +148,10 @@ async function retentionPass(api, schema, r0, label, maxWords) {
   }
 }
 
-const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 40 a 60 segundos) em pt-BR.
+const GUIDE = `Você escreve roteiros de REELS (vídeo vertical de 57 a 63 segundos, padrão fixo de 1 minuto) em pt-BR.
 O vídeo é motion graphics de interface (cards, chat, listas, números) com narração em voz sintética e legenda palavra por palavra.
 
-ESTRUTURA: 8 a 10 cenas curtas (ritmo rápido, a tela muda a cada 2 a 4 segundos). Cada cena tem uma narração de 8 a 14 palavras (o total do vídeo deve somar 95 a 120 palavras, NUNCA mais de 125: vídeo de 40 a 50 s).
+ESTRUTURA: 12 a 14 cenas curtas (ritmo rápido, a tela muda a cada 3 a 5 segundos). Cada cena tem uma narração de 8 a 14 palavras (o total do vídeo deve somar 135 a 150 palavras: vídeo de 57 a 63 s; nunca menos de 130 nem mais de 155).
 NADA de lista genérica de dicas: o vídeo conta UM resultado concreto (quem, quanto, em quanto tempo) e destrincha como chegou nele. Varie a sequência de telas entre vídeos (não repita sempre gancho, número, chat, checklist na mesma ordem); escolha a ordem que conta melhor essa história.
 
 COPIE UM DESTES MOLDES das referências virais quase frase por frase (mesma ordem de ideias, mesmo tamanho de frase, mesmos conectivos), trocando só o assunto pelo da marca:
@@ -205,7 +215,7 @@ export async function generateReelScript({ brand, clientId = brand, theme = '', 
   });
   check(msg, 'roteiro do reel');
   if (!msg.parsed_output) throw new Error('roteiro do reel: saída não validou no schema');
-  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel', 125);
+  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, Reel, msg.parsed_output, 'roteiro do reel', 155);
   if (fixed) { r.scenes = applyFixed(r.scenes, fixed); r.scenes[r.scenes.length - 1].visual = 'cta'; }
   const id = `${brand}-reel-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
@@ -266,7 +276,7 @@ const STORY_MOLDES = {
   anos_depois: `MOLDE "ANOS DEPOIS" (ref. 69 s, 36 cortes). Os amigos zoam o protagonista que fica trabalhando; anos depois ele volta por cima e devolve a frase.
  1. Convite (0-5 s): "Bora que hoje tem festa." / "Hoje não dá, tenho que terminar uma coisa."
  2. A FRASE DE QUEM DUVIDA (5-25 s): cada amigo em close zoando ("Vai vender o quê, pastel?" / "Isso não é futuro." / "Depois não chora, empresário."), um mostra no celular o que ele está perdendo; saem rindo.
- 3. Esforço sem fala (25-41 s): protagonista sozinho de madrugada, cansaço, insiste, clica em publicar, detalhe das notificações de venda/resultado, sorriso. 5 a 6 cortes curtos SEM fala.
+ 3. Esforço (25-41 s): protagonista sozinho de madrugada, cansaço, insiste, clica em publicar, notificações de venda/resultado, sorriso. Ele fala sozinho, baixinho ("Só mais um vídeo hoje.", "Vai, publica logo isso."); no máximo 2 cortes SEM fala (detalhe das notificações).
  4. Cartela "ANOS DEPOIS" (41-44 s): tela preta (type "cartela", on_screen "ANOS DEPOIS").
  5. Inversão (44-57 s): os amigos sem dinheiro ("Dá pra rachar em três?"), o protagonista chega por cima, alguém pede ajuda, e ele DEVOLVE A FRASE ("Isso aí não é futuro não, mano.").
  6. Fecho: ele sorri de óculos escuros; a marca entra no CTA da legenda.`,
@@ -279,8 +289,8 @@ Você NÃO inventa estrutura: copia o MOLDE abaixo beat por beat (mesma ordem, m
 
 REGRAS DAS REFERÊNCIAS (iguais nos 3 vídeos virais):
 - NENHUM narrador. É 100% diálogo entre os personagens, que falam ENTRE SI, nunca para a câmera (só o CTA final pode olhar para a câmera).
-- Falas CURTAS: 2 a 8 palavras (média 5). Uma ideia por fala. Coloquial do Brasil. Nunca discurso, nunca lista, nunca "primeiro/segundo".
-- Um corte a cada 2 a 3 segundos. Cada fala é um corte em close de QUEM FALA. Entre falas fortes entra um corte de REAÇÃO (o rosto de quem ouve, sem fala) ou de DETALHE (o objeto, a tela, o dinheiro, o celular).
+- Falas CURTAS e cheias: 5 a 8 palavras (média 7), que podem ser duas frases curtas do MESMO personagem ("Eu vendi. Isso não te dá futuro."). Coloquial do Brasil. Nunca discurso, nunca lista, nunca "primeiro/segundo". Motivo: cada fala vira um clipe de 4 s pago inteiro; fala de 2 ou 3 palavras desperdiça metade do clipe.
+- Um corte a cada 3 a 4 segundos. Cada fala é um corte de QUEM FALA (close, ou over the shoulder com quem ouve reagindo no fundo). A reação de quem ouve vai no motion do próprio corte de fala ("while Ana speaks, Joao's face drops behind her"). Cortes só de REAÇÃO ou DETALHE (sem fala): no MÁXIMO 2 no vídeo todo, só onde o molde pede silêncio.
 - callback: a frase de quem duvida (ou a frase-chave) aparece no começo e VOLTA no fim virada contra quem disse. Escreva essa frase em "callback" e use-a 2 vezes nas falas.
 - Números e textos que aparecem numa tela (views, saldo, notificação) vão em on_screen (ex.: "-1.800", "+400 mil views", "Pedido #312") e NÃO no image_prompt. A tela na imagem fica sem texto legível.
 - Luz conta a emoção: light "vermelho" no ponto mais baixo, "verde" na virada, "frio" na tristeza, "quente" no aconchego.
@@ -291,7 +301,7 @@ PERSONAGENS: 2 a 4. name curto (nome brasileiro). look EM INGLÊS, bem específi
 
 CENAS (shots): {{SHOTS}}
 - type: "fala" (alguém fala), "reacao" (rosto reagindo, sem fala), "detalhe" (objeto/tela/mão, sem fala) ou "cartela" (tela preta com texto, ex.: "ANOS DEPOIS").
-- speaker e line: em "fala", o name de quem fala e a fala (2 a 8 palavras). Nos outros tipos, speaker "" e line "".
+- speaker e line: em "fala", o name de quem fala e a fala (5 a 8 palavras). Nos outros tipos, speaker "" e line "".
 - characters: names que aparecem na imagem (quem fala aparece de frente, rosto visível).
 - image_prompt EM INGLÊS (20 a 45 palavras): o PRIMEIRO QUADRO: enquadramento (extreme close-up, close-up, medium shot, over the shoulder, wide shot, insert shot of...), pose, EMOÇÃO EXATA do rosto (shocked jaw drop, furious frown, teary eyes, smug smirk, eyes sparkling), cenário e luz. NÃO descreva a aparência dos personagens (é adicionada automaticamente). Sem texto escrito, sem marcas reais. Em "cartela": "".
 - animate: true (false só em "cartela").
@@ -301,21 +311,16 @@ CENAS (shots): {{SHOTS}}
 
 LEGENDA (caption): 3 a 5 linhas que reforçam a emoção da história e o CTA. hashtags: 5 a 8.`;
 
-// duração estimada de cada corte (mesma regra do render: o clipe é cortado no fim da fala)
-export function storyShotSecs(sh) {
-  if (sh.type === 'cartela') return 2.4;
-  const n = (sh.line || '').split(/\s+/).filter(Boolean).length;
-  return n ? Math.max(1.8, n / 2.8 + 0.8) : 2;
-}
+// duração estimada de cada corte: falcost.mjs (mesma regra do render: o clipe é cortado no fim da fala)
+export { storyShotSecs };
 const storySecs = (x) => Math.round(x.shots.reduce((a, sh) => a + storyShotSecs(sh), 0));
-const STORY_MIN = { volta_por_cima: 60, anos_depois: 60, gentileza_volta: 25 };
 
 export async function generateStoryScript({ brand, clientId = brand, theme = '', feedback, previous, onBudgetAlert, short = false, molde = '' }) {
   const moldes = molde && STORY_MOLDES[molde] ? STORY_MOLDES[molde]
     : `ESCOLHA o molde que melhor conta o tema (campo molde) e siga SÓ ele:\n\n${Object.values(STORY_MOLDES).join('\n\n')}`;
   const guide = STORY_GUIDE.replace('{{MOLDE}}', moldes).replace('{{SHOTS}}', short
     ? 'VERSÃO CURTA DE TESTE: 6 cortes (15 a 20 s) com os beats principais do molde.'
-    : 'volta_por_cima e anos_depois: 24 a 30 cortes (60 a 75 s, NUNCA menos de 60). gentileza_volta: 12 a 16 cortes (25 a 35 s). Conte: cada fala dura (palavras / 2,8 + 0,8) s, reação e detalhe 2 s, cartela 2,4 s.');
+    : 'PADRÃO FIXO: o vídeo tem entre 57 e 63 segundos, qualquer molde. Isso dá 15 a 17 cortes. Os tempos do molde são da referência: comprima (junte falas seguidas do mesmo personagem num corte só) ou, no molde curto, estique com mais troca de falas nos beats do meio, sem perder nenhum beat nem o callback. Conte: cada fala dura (palavras / 2,8 + 0,8) s, reação e detalhe 2 s, cartela 2,4 s; some antes de responder.');
   const api = makeApi(clientId, onBudgetAlert);
   const brandJson = fs.readFileSync(path.join(brandDir(brand), 'brand.json'), 'utf8');
   const ask = async (content) => {
@@ -328,15 +333,17 @@ export async function generateStoryScript({ brand, clientId = brand, theme = '',
     (previous
       ? `ROTEIRO ANTERIOR:\n${JSON.stringify({ molde: previous.molde, title: previous.title, characters: previous.characters, shots: previous.shots, caption: previous.caption })}\n\nO CLIENTE PEDIU ESTE AJUSTE (aplique e mantenha o resto):\n${feedback}`
       : theme ? `TEMA PEDIDO: "${theme}"` : 'Escolha UMA história forte que conecte com o público da marca.'));
-  // duração mínima do molde: se faltar, pede a MESMA história com mais cortes (nunca esticar clipe: o Veo enche o silêncio e a fala sai fora de sincronia)
-  const min = short ? 0 : STORY_MIN[r.molde] || 60;
-  if (min && storySecs(r) < min) {
+  // padrão de 1 minuto (57 a 63 s) em todos os moldes; fora disso, pede a MESMA história ajustada (nunca esticar clipe:
+  // o Veo enche o silêncio e a fala sai fora de sincronia). No render, a sobra do clipe já pago completa até 57 s.
+  const [lo, hi] = short ? [0, 99] : [57, 63];
+  for (let k = 0; k < 2 && (storySecs(r) < lo || storySecs(r) > hi); k++) {
     try {
-      const r2 = await ask(`${guide}\n\nMARCA:\n${brandJson}\n\nROTEIRO ATUAL:\n${JSON.stringify(r)}\n\nEle dá só ${storySecs(r)} segundos e o mínimo deste molde é ${min}. Reescreva a MESMA história com mais cortes do molde (mais trocas de fala curta, reações e detalhes), sem alongar as falas além de 8 palavras e sem enrolar.`);
-      if (storySecs(r2) > storySecs(r)) r = r2;
-    } catch (e) { console.error('alongar história:', e.message); }
+      const t = storySecs(r);
+      const r2 = await ask(`${guide}\n\nMARCA:\n${brandJson}\n\nROTEIRO ATUAL:\n${JSON.stringify(r)}\n\nEle dá ${t} segundos e o padrão é entre ${lo} e ${hi}. ${t < lo ? 'Reescreva a MESMA história com mais troca de falas nos beats do meio (falas de 5 a 8 palavras), sem enrolar.' : 'Reescreva a MESMA história mais enxuta: junte falas seguidas do mesmo personagem, corte reações/detalhes e falas que não mudam a história; mantenha todos os beats e o callback.'}`);
+      if (Math.abs(storySecs(r2) - 60) < Math.abs(t - 60)) r = r2;
+    } catch (e) { console.error('ajustar duração da história:', e.message); break; }
   }
-  const cap = short ? 8 : 32; // custo: ~US$ 0,20 por corte no Veo lite
+  const cap = short ? 8 : 20; // custo: ~US$ 0,24 por corte de fala (clipe 4 s com som + imagem)
   r.shots = r.shots.slice(0, cap);
   r.shots.forEach((sh) => { sh.animate = sh.type !== 'cartela'; if (sh.type !== 'fala') { sh.speaker = ''; sh.line = ''; } });
   const id = `${brand}-hist-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
@@ -373,7 +380,7 @@ const MascotReel = z.object({
   hashtags: z.array(z.string()),
 });
 
-const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 25 a 40 segundos, pt-BR): um mascote de brinquedo 3D (bloco laranja impresso em 3D) vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
+const MASCOT_GUIDE = `Você escreve roteiros de REELS no formato "mascote 3D" (vídeo vertical de 57 a 63 segundos, padrão fixo de 1 minuto, pt-BR): um mascote de brinquedo 3D (bloco laranja impresso em 3D) vive uma mini-história que explica UMA ideia, com narração em primeira pessoa ("eu"), título fixo numa etiqueta no topo e legenda palavra por palavra.
 
 Você NÃO inventa estrutura: copia UM dos 2 MOLDES das referências virais fala por fala, trocando só o assunto pelo da marca.
 
@@ -385,14 +392,14 @@ MOLDE "resultado" (ref. DfR1NJ2pBKp, 29 s, ~75 palavras, look "oficina"). Texto 
  5. [ESTILO SALVO] "E olha isso! O estilo fica salvo, então o próximo vídeo já sai pronto."
  6. [AGORA É O SEU] "Ou seja, eu parei de ficar olhando o viral dos outros e comecei a postar o meu." (contador)
  7. [COMENTA VIRAL + SEGUE] "Comenta VIRAL e me segue que eu te mando a skill." (cta)
- Cada beat vira 1 a 2 cenas (a mesma etiqueta repete nas cenas do mesmo beat). 11 a 13 cenas, 65 a 85 palavras.
+ Cada beat vira 2 a 3 cenas (a mesma etiqueta repete nas cenas do mesmo beat): o problema e a prova ganham detalhe concreto (o quê, como, um exemplo). 14 a 16 cenas, 8 a 11 palavras cada, 135 a 150 palavras no total (1 minuto).
 
 MOLDE "ranking" (ref. DfxCR6wBHIP, 45 s, ~115 palavras, look "arcade"). Texto original:
  1. [os 5 *plugins*] "Esses são os cinco plugins que você precisa instalar no Claude Code."
  2. Para cada item, do 5º ao 1º, 3 cenas na MESMA fórmula: [5 · *nome*] "Em quinto, NOME. É oficial." (overlay ranking: value "5", items [NOME, prova social curta]) -> [frase do benefício com *palavra*] "Ele lê o seu projeto e recomenda os hooks, as skills e os MCPs certos." -> benefício concreto em 1 frase.
  3. A prova social cresce até o 1º ("mais de 100 mil", "mais de 300 mil") e o 1º tem o benefício mais forte ("Ele vira um time de devs").
  4. [comenta *ARSENAL*] "Curte esse vídeo e comenta ARSENAL que eu te mando os 5 com o comando no direct." (cta)
- 15 a 18 cenas, 100 a 125 palavras. Prova social só com fato verdadeiro da marca ou do item (nunca invente número; sem fato, use "é o mais usado", "é oficial").
+ 15 a 17 cenas, 135 a 150 palavras no total (1 minuto). Prova social só com fato verdadeiro da marca ou do item (nunca invente número; sem fato, use "é o mais usado", "é oficial").
 
 Escolha o molde pelo tema: ranking quando o tema é lista de ferramentas/estilos/opções; resultado para todo o resto.
 Cada cena continua a frase da anterior: lida em sequência, a narração é UMA fala corrida.
@@ -452,10 +459,10 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
   check(msg, 'roteiro do mascote');
   if (!msg.parsed_output) throw new Error('roteiro do mascote: saída não validou no schema');
   const rk = msg.parsed_output.look === 'arcade';
-  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', rk ? 125 : 85);
+  const r = previous || fixed ? msg.parsed_output : await retentionPass(api, MascotReel, msg.parsed_output, 'roteiro do mascote', 155);
   if (mascot) r.mascot = mascot;
   if (fixed) { r.shots = applyFixed(r.shots, fixed); r.shots[r.shots.length - 1].overlay = { ...r.shots[r.shots.length - 1].overlay, type: 'cta' }; }
-  else r.shots = r.shots.slice(0, rk ? 18 : 13);
+  else r.shots = r.shots.slice(0, 17); // 1 minuto: 14 a 17 cenas
   const id = `${brand}-masc-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   const captionFull = `${r.caption}\n\n${r.hashtags.map((h) => (h.startsWith('#') ? h : '#' + h)).join(' ')}`;
   return { ...r, facts, fixed, kind: 'mascote', scenes: [], id, brand, theme: previous?.theme ?? theme, captionFull, costUsd: Number(api.ctx.spent.toFixed(4)) };
@@ -464,15 +471,14 @@ export async function generateMascotScript({ brand, clientId = brand, theme = ''
 function mascotText(r) {
   const nw = r.shots.reduce((k, s) => k + s.narration.split(/\s+/).length, 0);
   const lines = r.shots.map((s, i) => `${i + 1}. [${s.title}] ${s.narration}${s.overlay?.type && s.overlay.type !== 'nenhum' ? ` (${s.overlay.type}${s.overlay.value ? ': ' + s.overlay.value : ''})` : ''}`);
-  return `🎬 Reel mascote 3D: ${r.title}\n(~${Math.round(nw / 2.6)}s, ${r.shots.length} cenas animadas, custo ~US$ ${(r.shots.length * 0.17 + 0.1).toFixed(2)})\nMascote: ${r.mascot}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+  return `🎬 Reel mascote 3D: ${r.title}\n(~${Math.round(nw / 2.45 + 1)}s, ${r.shots.length} cenas animadas, fal ~US$ ${falEstimate('mascote', r).usd.toFixed(2)})\nMascote: ${r.mascot}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
 }
 
 function storyText(r) {
   const cast = r.characters.map((c) => `${c.name} (${c.voice.replace('_', ' ')})`).join(', ');
   const tag = { reacao: '(reação)', detalhe: '(detalhe)', cartela: '(cartela)' };
   const lines = r.shots.map((s, i) => `${i + 1}. ${s.type === 'fala' || !s.type ? `${s.speaker}: ${s.line}` : `${tag[s.type] || ''} ${s.on_screen || s.image_prompt.split(',')[0]}`}${s.type === 'fala' && s.on_screen ? ` [tela: ${s.on_screen}]` : ''}`);
-  const clips = r.shots.filter((s) => s.animate).length;
-  return `🎬 História animada: ${r.title}\nMolde: ${r.molde || '-'} | ~${r.seconds || '?'}s, ${r.shots.length} cortes, custo ~US$ ${(clips * 0.2 + 0.1 * r.shots.length).toFixed(2)}\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
+  return `🎬 História animada: ${r.title}\nMolde: ${r.molde || '-'} | ~${r.seconds || '?'}s, ${r.shots.length} cortes, fal ~US$ ${falEstimate('historia', r).usd.toFixed(2)}\nPersonagens: ${cast}\n\n${lines.join('\n')}\n\nLegenda:\n${r.captionFull}`;
 }
 
 const VIS = { hook: 'abertura', stat: 'número', chat: 'chat', list: 'checklist', steps: 'passo a passo', compare: 'antes x depois', cta: 'chamada final' };

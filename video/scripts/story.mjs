@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { falEstimate } from '../../falcost.mjs';
 
 // ---------- garantir vertical 9:16 nativo (nada de faixa preta/borrada) ----------
 /** A imagem veio como "quadro dentro do quadro" (faixas lisas em cima e embaixo, ex.: copiou o fundo da referência)? */
@@ -112,11 +113,8 @@ const VOICES = {
 };
 
 const nWords = (t) => t.split(/\s+/).filter(Boolean).length;
-/** Duração do clipe (Veo aceita 4, 6 ou 8 s) a partir do tamanho da fala. */
-export function clipSeconds(line, minSec = 0) {
-  const need = Math.max(minSec, nWords(line) / 2.6 + 1.4);
-  return need <= 4 ? 4 : need <= 6 ? 6 : 8;
-}
+// duração do clipe e custo: falcost.mjs na raiz (o bot usa a mesma conta para mostrar a estimativa com o roteiro)
+export { clipSeconds, mascotClipSeconds } from '../../falcost.mjs';
 /** Tempos aproximados das palavras dentro do clipe (a fala é gerada pelo próprio vídeo). */
 export function estimateWords(line, dur) {
   const ws = line.split(/\s+/).filter(Boolean);
@@ -151,8 +149,8 @@ export function storyTtsScenes(script) {
 // teto de gasto no fal por vídeo (pedido do Davi, 11/12): estima ANTES de gastar e, se passar, não gera nada.
 // Preços fal 12/2026: Veo 3.1 Lite 720p US$ 0,05/s com som e 0,03/s sem; nano-banana US$ 0,04/imagem.
 // Teto: env FAL_MAX_USD_STORY / FAL_MAX_USD_MASCOT no Render (vem no job, cfg.maxUsd*); padrão 5 e 3,5.
-function falBudget(kind, imgs, clipSecsAudio, clipSecsMute, warns, log, cfg = {}) {
-  const usd = imgs * 0.04 + clipSecsAudio * 0.05 + clipSecsMute * 0.03;
+function falBudget(kind, script, warns, log, cfg = {}) {
+  const { usd, imgs, audio: clipSecsAudio, mute: clipSecsMute } = falEstimate(kind, script);
   const cap = Number(kind === 'historia' ? cfg.maxUsdStory || process.env.FAL_MAX_USD_STORY || 5 : cfg.maxUsdMascot || process.env.FAL_MAX_USD_MASCOT || 3.5);
   log(`fal estimado: US$ ${usd.toFixed(2)} (${imgs} imagens, ${clipSecsAudio + clipSecsMute}s de clipe; teto US$ ${cap})`);
   falSpend.cap = cap;
@@ -176,12 +174,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.storyVideo || 'fal-ai/veo3.1/lite/image-to-video';
   const looks = Object.fromEntries(script.characters.map((c) => [c.name.toLowerCase(), c.look]));
-  {
-    const anim = script.shots.filter((sh) => sh.animate && sh.type !== 'cartela').slice(0, cfg.maxClips || 14);
-    const talk = (sh) => !isNarr(sh) && !!sh.line;
-    falBudget('historia', script.characters.length + script.shots.filter((sh) => sh.type !== 'cartela').length,
-      anim.filter((sh) => talk(sh) || !sh.type).reduce((a, sh) => a + (sh.dur || 4), 0), anim.filter((sh) => !(talk(sh) || !sh.type)).reduce((a, sh) => a + (sh.dur || 4), 0), warns, log, cfg);
-  }
+  falBudget('historia', script, warns, log, cfg);
 
   // 1) folha de referência de cada personagem (mantém o rosto igual em todos os cortes)
   const refs = {};
@@ -222,8 +215,9 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
     warns.push(`corte ${i + 1} sem imagem própria`);
   });
 
-  // 3) clipes animados (todas as cenas; limite de custo em cfg.maxClips)
-  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' && urls[i] !== 'cartela' ? i : -1)).filter((i) => i >= 0).slice(0, cfg.maxClips || 14);
+  // 3) clipes animados: TODOS os cortes (a fala do personagem só existe no clipe; antes o limite de 14 deixava os cortes seguintes mudos).
+  // O custo é segurado pelo teto (falBudget) e pelo tamanho do roteiro (reel.mjs), não cortando clipe.
+  const anim = script.shots.map((sh, i) => (sh.animate && typeof urls[i] === 'string' && urls[i] !== 'cartela' ? i : -1)).filter((i) => i >= 0);
   await pool(anim, 7, async (i) => {
     const sh = script.shots[i];
     try {
@@ -274,7 +268,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
   const imgModel = cfg.storyImage || 'fal-ai/nano-banana';
   const editModel = cfg.storyEdit || 'fal-ai/nano-banana/edit';
   const vidModel = cfg.mascotVideo || 'fal-ai/veo3.1/lite/image-to-video';
-  falBudget('mascote', script.shots.length, 0, script.shots.reduce((a, sh) => a + (sh.dur || 4), 0), warns, log, cfg);
+  falBudget('mascote', script, warns, log, cfg);
   // fotos do boneco 3D de verdade (pasta de referência): usa direto, sem gerar nem converter
   if (script.mascotRefs?.length) { script.mascotRef = script.mascotRefs[0]; }
   const ref = script.mascotRef ? { images: [{ url: script.mascotRef }] } : await falRun(imgModel, key, { prompt: `${CLAY}. Character turnaround reference, full body, front view, centered, plain soft gradient background. ${script.mascot}`, aspect_ratio: '9:16', num_images: 1, output_format: 'jpeg', seed: script.mascotSeed || 7 });

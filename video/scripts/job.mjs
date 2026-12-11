@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchSceneImages } from './images.mjs';
 import { composeAuto } from './auto_compose.mjs';
-import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, estimateWords, fitWords, isNarr } from './story.mjs';
+import { prepareStory, prepareMascot, storyTtsScenes, clipSeconds, mascotClipSeconds, estimateWords, fitWords, isNarr } from './story.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(ROOT, 'public');
@@ -165,7 +165,7 @@ try {
       console.log(`mascote 3D: ${imgs.length} fotos de referência (${path.basename(d3)})`);
     }
   }
-  if (mascot) job.script.shots.forEach((sh) => { sh.dur = clipSeconds(sh.narration); }); // 4 s quase sempre
+  if (mascot) job.script.shots.forEach((sh) => { sh.dur = mascotClipSeconds(sh.narration); }); // 4 s quase sempre (o clipe é esticado até a cena)
   const story = job.script.kind === 'historia';
   const veo = story && /veo/.test(job.images?.storyVideo || 'veo');
   // história com Veo: a fala dos personagens vem do próprio clipe; só o narrador usa a voz (TTS)
@@ -249,6 +249,30 @@ try {
     }
   }
   else if (!process.env.NO_IMAGES) imgWarns = await fetchSceneImages(job.script, job.images || {}, PUB).catch((e) => { console.error('imagens', e); return ['imagens falharam']; });
+  // padrão do Davi (11/12): todo vídeo entre 57 e 63 s. Faltando tempo, a história usa o resto do clipe já pago (o personagem
+  // termina a fala e reage) e motion/mascote ganham um respiro curto no fim das cenas; passando, só avisa o admin (não corta fala).
+  {
+    const LO = Number(process.env.VIDEO_MIN_S || 57), HI = Number(process.env.VIDEO_MAX_S || 63);
+    const extra = story ? 0 : 1; // + pausa de 1 s no CTA (motion/mascote), somada logo abaixo
+    const tot = () => audio.reduce((a, x) => a + x.duration, 0) + extra;
+    if (audio.length && tot() < LO) {
+      const room = audio.map((x, i) => {
+        if (!story) return mascot ? 0.4 : 0.6;
+        const sh = job.script.shots[i];
+        return sh.clip && !x.narr ? Math.max(0, (sh.dur || 0) - (sh.from || 0) - x.duration - 0.05) : 0;
+      });
+      let need = LO + 0.3 - tot();
+      for (let pass = 0; pass < 4 && need > 0.01; pass++) {
+        const open = room.map((r, i) => (r > 0.01 ? i : -1)).filter((i) => i >= 0);
+        if (!open.length) break;
+        const each = need / open.length;
+        for (const i of open) { const d = Math.min(each, room[i]); audio[i] = { ...audio[i], duration: audio[i].duration + d }; room[i] -= d; need -= d; }
+      }
+    }
+    const t = tot();
+    console.log(`duração final ${t.toFixed(1)} s (padrão ${LO} a ${HI} s)`);
+    if (audio.length && (t < LO - 0.5 || t > HI + 0.5)) imgWarns.push(`vídeo com ${t.toFixed(0)} s, fora do padrão de ${LO} a ${HI} s`);
+  }
   // trilha: faixa própria em video/music/ (se houver) ou gerada por código; nunca derruba o render
   let music = null;
   if (job.music !== false && !process.env.NO_MUSIC) {
