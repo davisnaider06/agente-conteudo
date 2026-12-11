@@ -75,7 +75,7 @@ function drawProfile(g, imgs) {
   g.fillStyle = '#000'; rr(g, SW / 2 - 175, 34, 350, 92, 46); g.fillStyle = '#0b0b0b'; g.fill();
   g.fillStyle = '#fff'; rr(g, SW - 200, 62, 80, 38, 10); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); g.fillRect(SW - 194, 68, 58, 26);
   // cabeçalho
-  g.font = `800 62px ${FONT}`; g.fillText('insert.filmes', 130, 250);
+  g.font = `800 62px ${FONT}`; g.fillText('insertmedia', 130, 250);
   g.beginPath(); g.moveTo(80, 228); g.lineTo(58, 250); g.lineTo(80, 272); g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke();
   g.fillStyle = RED; g.beginPath(); g.arc(640, 230, 26, 0, 7); g.fill();
   [[880, 'bell'], [980, 'menu']].forEach(([x]) => { g.strokeStyle = '#fff'; g.lineWidth = 7; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x - 30, 212 + i * 20); g.lineTo(x + 30, 212 + i * 20); g.stroke(); } });
@@ -91,7 +91,7 @@ function drawProfile(g, imgs) {
   g.fillStyle = '#aaa'; g.font = `500 38px ${FONT}`; g.fillText('Produtora audiovisual', 60, 676);
   g.fillStyle = '#fff'; g.font = `600 40px ${FONT}`; g.fillText('Dê Play na sua imaginação.', 60, 732);
   g.font = `500 38px ${FONT}`; g.fillText('Filmes com IA generativa · Brasil e EUA', 60, 784);
-  g.fillStyle = '#9ec5ff'; g.fillText('🔗 insert.filmes', 60, 836);
+  g.fillStyle = '#9ec5ff'; g.fillText('🔗 insertmedia.com.br', 60, 836);
   // painel profissional
   g.fillStyle = '#1c1c1e'; rr(g, 50, 880, SW - 100, 130, 24); g.fill();
   g.fillStyle = '#fff'; g.font = `700 40px ${FONT}`; g.fillText('Painel profissional', 90, 935); g.fillStyle = '#999'; g.font = `500 32px ${FONT}`; g.fillText('Bastidores dos filmes desta semana', 90, 980);
