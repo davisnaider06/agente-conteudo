@@ -466,7 +466,7 @@ function S8({ scene, fps }) {
     <AbsoluteFill>
       <div style={{ position: 'absolute', left: 90, right: 90, top: 300, display: 'flex', gap: 30, justifyContent: 'center' }}>
         {chips.map(([t, c]) => {
-          const a = sp(f, c - 4, fps), s = lin(f, c + 2, c + 10);
+          const a = sp(f, chips[0][1] === c ? 0 : 4, fps), s = lin(f, c + 2, c + 10);
           return (
             <div key={t} style={{ position: 'relative', padding: '22px 26px', borderRadius: 12, border: `1.5px solid ${MUTED}66`, background: `${SURF}cc`, ...monoS(22, s > 0.5 ? `${MUTED}88` : LIGHT, 3), ...blurIn(a) }}>
               {t}
