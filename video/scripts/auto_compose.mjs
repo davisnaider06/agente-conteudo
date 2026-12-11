@@ -50,7 +50,7 @@ QUALIDADE (é o que separa vídeo bom de ruim):
 
 const SAFE = {
   motion: `CANVAS 1080x1920 (motion). A moldura é fixa e NÃO é sua: fundo, HUD (topo até y=160 e rodapé abaixo de y=1800), câmera 3D, troca de cena e a LEGENDA (y 1180 a 1600). Suas cenas ocupam y 220 a 1120 (posição absoluta). Não escreva legenda nem repita a fala inteira na tela.`,
-  mascote: `CANVAS 720x1280 (mascote). Embaixo das suas cenas já roda o vídeo aprovado: clipe 3D do boneco laranja ocupando a tela toda (o boneco costuma ficar no CENTRO do quadro, entre y 380 e 900), etiqueta de título no topo (y 80 a 175) e plaquinha da legenda (y 900 a 1000). Esses NÃO são seus e não podem ser cobertos. Seu espaço: y 190 a 880, de preferência no terço de cima (y 190 a 420) ou nas laterais (até 260 px de largura encostado à esquerda ou à direita), sem cobrir o rosto do boneco. Elementos menores que no motion (cartões de 200 a 420 px). Sem fundo de tela cheia: o vídeo tem que continuar visível.`,
+  mascote: `CANVAS 720x1280 (mascote). Embaixo das suas cenas já roda o vídeo aprovado: clipe 3D do boneco laranja ocupando a tela toda (o boneco costuma ficar no CENTRO do quadro, entre y 380 e 900), etiqueta de título no topo (y 80 a 175) e plaquinha da legenda (y 900 a 1000). Esses NÃO são seus e não podem ser cobertos. REGRA DURA: nada seu abaixo de y=870, nem o CTA (a plaquinha da legenda em y 900 a 1000 não pode ter nada por cima nem atrás). O clipe de fundo NÃO tem texto: toda palavra/número da tela é seu, escrito certo, e cada elemento tem que casar com a fala E com o que o boneco está fazendo no clipe. Seu espaço: y 190 a 870, de preferência no terço de cima (y 190 a 420) ou nas laterais (até 260 px de largura encostado à esquerda ou à direita), sem cobrir o rosto do boneco. Elementos menores que no motion (cartões de 200 a 420 px). Sem fundo de tela cheia: o vídeo tem que continuar visível.`,
   historia: `CANVAS 720x1280 (história). Embaixo roda o curta animado aprovado (personagens falando, legenda própria por volta de y 900). Use poucos elementos: só onde ajudam (cartela de tempo/lugar, número, reação), no terço de cima (y 120 a 420). Nunca cubra rostos nem a legenda. Muitas falas devem ficar null.`,
 };
 
@@ -162,7 +162,7 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
       max_tokens: 8000, output_config: { effort: 'medium', format: { type: 'json_schema', schema: ReviewSchema } },
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: fs.readFileSync(sheet).toString('base64') } },
-        { type: 'text', text: `Folha de quadros de um reel (${k}). Ordem: da esquerda para a direita, de cima para baixo; 2 quadros por cena (meio e fim da fala), cenas 1 a ${scenes.length}.\n${scenes.map((s, i) => `Cena ${i + 1}: "${s.narration}"`).join('\n')}\n\n${SAFE[k]}\n\nVocê é o revisor de qualidade antes de ir para o cliente. Aponte SÓ defeitos reais e visíveis: texto cortado pela borda, texto sobreposto a outro texto, elemento cobrindo o rosto do personagem ou a legenda, palavras grudadas ou erro de português, elemento que não tem nada a ver com a fala da cena, cena vazia onde deveria ter elemento, tela poluída/ilegível. Ignore gosto pessoal. ok=true se não houver defeito real. Em fix, diga exatamente o que mudar (posição/tamanho/texto).` },
+        { type: 'text', text: `Folha de quadros de um reel (${k}). Ordem: da esquerda para a direita, de cima para baixo; 2 quadros por cena (meio e fim da fala), cenas 1 a ${scenes.length}.\n${scenes.map((s, i) => `Cena ${i + 1}: "${s.narration}"`).join('\n')}\n\n${SAFE[k]}\n\nVocê é o revisor de qualidade antes de ir para o cliente. Aponte SÓ defeitos reais e visíveis: texto cortado pela borda, texto sobreposto a outro texto, elemento cobrindo o rosto do personagem ou a legenda, palavras grudadas ou erro de português, elemento que não tem nada a ver com a fala da cena, cena vazia onde deveria ter elemento, tela poluída/ilegível, QUALQUER coisa por cima ou atrás da legenda/plaquinha ou do título, e texto mal escrito dentro do próprio clipe de fundo (avise mesmo não sendo da camada). Ignore gosto pessoal. ok=true se não houver defeito real. Em fix, diga exatamente o que mudar (posição/tamanho/texto).` },
       ] }],
     });
     const t = msg.content.find((b) => b.type === 'text')?.text || '{}';
@@ -171,9 +171,9 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
 
   let code = null, lastErr = null, sheet = null, remaining = [];
   let compileFix = 0, reviewRound = 0;
-  for (let turn = 0; turn < 7; turn++) {
+  for (let turn = 0; turn < 8; turn++) {
     log(`sob medida: chamada ${turn + 1} ao ${model}`);
-    const msg = await call({ system, messages, output_config: { effort }, cache_control: { type: 'ephemeral' } });
+    const msg = await call({ system, messages, output_config: { effort: turn === 0 ? effort : 'medium' }, cache_control: { type: 'ephemeral' } });
     messages.push({ role: 'assistant', content: msg.content });
     try { code = codeOf(msg); } catch (e) {
       lastErr = e.message;
@@ -191,7 +191,7 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
       messages.push({ role: 'user', content: `O arquivo deu erro ao renderizar:\n${lastErr}\n\nCorrija a causa e devolva o Gen.jsx completo.` });
       continue;
     }
-    if (reviewRound >= 2) break; // já corrigiu 2 vezes depois de revisar: entrega
+    if (reviewRound >= 3) break; // já corrigiu 3 vezes depois de revisar: entrega
     const r = await review(sheet);
     remaining = r.ok ? [] : r.problems || [];
     log(`sob medida: revisão ${reviewRound + 1}: ${remaining.length ? remaining.map((p) => `cena ${p.scene}: ${p.problem}`).join(' | ') : 'ok'}`);
@@ -206,7 +206,7 @@ export async function composeAuto({ inputProps, pub, auto, kind, log = console.l
     fs.writeFileSync(GEN, EMPTY);
     throw new Error(`composição sob medida falhou: ${lastErr || 'sem código'}`);
   }
-  if (remaining.length && reviewRound >= 2) {
+  if (remaining.length && reviewRound >= 3) {
     // a última correção não foi revisada de novo: confere uma vez (só para avisar)
     try { const r = await review(sheet); remaining = r.ok ? [] : r.problems || []; } catch { /* aviso é opcional */ }
   }
