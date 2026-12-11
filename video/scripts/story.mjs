@@ -49,8 +49,19 @@ const dataUri = (file) => `data:image/jpeg;base64,${fs.readFileSync(file).toStri
 const STYLE = 'Pixar-style 3D animated movie still, stylized characters with expressive big eyes, soft subsurface skin, cinematic lighting with a soft key light and a rim light separating the subject from the background, clear foreground / midground / background depth, subject placed on a rule-of-thirds line, rich colors, shallow depth of field, vertical 9:16 frame, no text, no watermark';
 const T = (ms) => AbortSignal.timeout(ms);
 
+// gasto do vídeo no fal, chamada a chamada (inclui imagens refeitas, clipes repetidos e novas tentativas).
+// Conta de forma conservadora: toda tentativa que não foi recusada na hora (4xx) entra, até timeout (o fal pode cobrar
+// mesmo quando a resposta não chega). Antes de cada tentativa confere o teto; passou, a chamada não é feita.
+export const falSpend = { usd: 0, cap: Infinity };
+function callUsd(model, body) {
+  if (/veo|kling|video/.test(model)) return (parseFloat(body.duration) || 8) * (body.generate_audio === false ? 0.03 : 0.05);
+  return 0.04 * (body.num_images || 1);
+}
 async function falRun(model, key, body, timeout = 180000) {
+  const c = callUsd(model, body);
   for (let i = 0; i < 3; i++) {
+    if (falSpend.usd + c > falSpend.cap + 1e-9) throw new Error(`teto do fal (US$ ${falSpend.cap}) atingido: gasto US$ ${falSpend.usd.toFixed(2)}, chamada pulada`);
+    let counted = false;
     try {
       const res = await fetch(`https://fal.run/${model}`, {
         method: 'POST', signal: T(timeout),
@@ -58,6 +69,7 @@ async function falRun(model, key, body, timeout = 180000) {
         body: JSON.stringify(body),
       });
       const txt = await res.text();
+      if (res.ok || res.status >= 500) { falSpend.usd += c; counted = true; }
       if (!res.ok) {
         const err = new Error(`fal ${model} ${res.status}: ${txt.slice(0, 200)}`);
         if ([401, 402, 403, 422].includes(res.status)) throw Object.assign(err, { fatal: true });
@@ -65,6 +77,7 @@ async function falRun(model, key, body, timeout = 180000) {
       }
       return JSON.parse(txt);
     } catch (e) {
+      if (!counted && !/^fal .* 4\d\d:/.test(e.message)) falSpend.usd += c; // timeout/rede: pode ter sido cobrado
       if (e.fatal || i === 2) throw e;
       console.error('fal retry', e.message);
       await new Promise((r) => setTimeout(r, 4000));
@@ -142,6 +155,7 @@ function falBudget(kind, imgs, clipSecsAudio, clipSecsMute, warns, log, cfg = {}
   const usd = imgs * 0.04 + clipSecsAudio * 0.05 + clipSecsMute * 0.03;
   const cap = Number(kind === 'historia' ? cfg.maxUsdStory || process.env.FAL_MAX_USD_STORY || 5 : cfg.maxUsdMascot || process.env.FAL_MAX_USD_MASCOT || 3.5);
   log(`fal estimado: US$ ${usd.toFixed(2)} (${imgs} imagens, ${clipSecsAudio + clipSecsMute}s de clipe; teto US$ ${cap})`);
+  falSpend.cap = cap;
   if (usd > cap) { const e = new Error(`custo estimado no fal US$ ${usd.toFixed(2)} passa do teto de US$ ${cap} por vídeo; nada foi gerado`); e.fatal = true; throw e; }
 }
 
@@ -231,6 +245,7 @@ export async function prepareStory(script, cfg, pubDir, log = console.log) {
       sh.clip = `story/s${i}.mp4`;
     } catch (e) { console.error(`clipe ${i + 1}:`, e.message); warns.push(`cena animada ${i + 1} saiu como imagem`); }
   });
+  log(`fal gasto neste vídeo: US$ ${falSpend.usd.toFixed(2)}`);
   log('imagens', urls.filter((u) => typeof u === 'string').length, '/', script.shots.length, 'clipes', anim.filter((i) => script.shots[i].clip).length);
   return warns;
 }
@@ -330,6 +345,7 @@ export async function prepareMascot(script, cfg, pubDir, log = console.log) {
       sh.clip = `story/s${i}.mp4`;
     } catch (e) { console.error(`clipe ${i + 1}:`, e.message); warns.push(`cena ${i + 1} saiu como imagem`); }
   });
+  log(`fal gasto neste vídeo: US$ ${falSpend.usd.toFixed(2)}`);
   log('mascote: imagens', urls.filter((u) => typeof u === 'string').length, '/', script.shots.length, 'clipes', script.shots.filter((s) => s.clip).length);
   return warns;
 }
