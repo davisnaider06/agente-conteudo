@@ -19,7 +19,7 @@ import { generateReelScript, generateStoryScript, generateMascotScript, scriptTe
 import { assertCanSpend, assertPostsToday, countPost, summary, BudgetError, record } from './budget.mjs';
 import { loadTenants, createTenant, tenantByInvite, updateTenant } from './store.mjs';
 import { handleOnboarding, refreshTokens } from './onboarding.mjs';
-import { OUT, hasBrand as hasBrandFile, brandWriteDir, brandDir } from './paths.mjs';
+import { OUT, hasBrand as hasBrandFile, brandWriteDir, brandDir, syncBrandAssets } from './paths.mjs';
 import { initKV, kvGet, kvSet, kvKeys, storageEnabled, uploadPublic, uploadBuffer, readFile, deleteFiles } from './kv.mjs';
 
 const MAX_ADJUSTS = Number(process.env.MAX_ADJUSTS_PER_POST ?? 3);
@@ -40,6 +40,7 @@ for (const k of kvKeys('brand:')) {
   const dir = brandWriteDir(k.slice(6));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(kvGet(k), null, 2));
+  syncBrandAssets(k.slice(6)); // logo da marca do repositório (o disco do servidor não guarda)
 }
 const state = kvGet('state', { drafts: {}, adminCtx: {}, lastAuto: {} });
 state.reels ??= {};
@@ -152,6 +153,9 @@ async function sendDraft(bot, chatId, client, post) {
 
 // ---------- reels ----------
 const REEL_WORDS = /\b(reels?|v[íi]deos?)\b/i;
+const CLIENT_OOPS = '⚠️ Tive um problema técnico com este vídeo. Nossa equipe já foi avisada e resolve em seguida.';
+// cliente não manda comando nem tema: os vídeos chegam sozinhos pela agenda (decisão do Davi, 10/12)
+const CLIENT_INFO = '🤖 Eu cuido dos seus posts sozinho: os vídeos chegam aqui prontos e você só aprova ou descarta pelos botões. Se quiser mudar algo num vídeo, toque em "Ajustar roteiro" na mensagem dele.';
 // render que nunca voltou (Actions caiu): libera depois de 20 min
 const stale = (r) => r.status === 'rendering' && Date.now() - (r.job?.startedAt ?? 0) > (['historia', 'mascote'].includes(r.kind) || r.job?.auto ? 45 : 20) * 60e3; // clipes de IA demoram mais
 const botFor = (only) => bots.find((b) => b.only === only)?.bot ?? mainBot;
@@ -204,7 +208,8 @@ async function produceReel(bot, chatId, client, opts, only) {
     else await notifyAdmins(bot, slot ? `📅 Reel da agenda de ${client.name} (${fmtSlot(slot)}) em produção: ${reel.title}` : `🎬 Roteiro de reel para ${client.name} aguardando aprovação do cliente.`, chatId);
   } catch (e) {
     console.error(e);
-    await bot.api.sendMessage(chatId, e instanceof BudgetError ? `🛑 ${e.message}` : `❌ Erro no roteiro: ${e.message}`).catch(() => {});
+    // cliente não vê erro técnico (ex.: crédito da API): só o admin recebe o detalhe
+    await bot.api.sendMessage(chatId, e instanceof BudgetError || isAdmin(chatId) ? `${e instanceof BudgetError ? '🛑' : '❌ Erro no roteiro:'} ${e.message}` : CLIENT_OOPS).catch(() => {});
     await notifyAdmins(bot, `❌ Erro no roteiro de reel (${client.name}): ${e.message}`, chatId).catch(() => {});
   } finally {
     busy.delete(key);
@@ -236,7 +241,7 @@ async function startRender(bot, chatId, client, quiet = false) {
     if (!quiet) await bot.api.sendMessage(chatId, '🎬 Roteiro aprovado! Gerando narração e vídeo. Leva uns 4 a 7 minutos, te mando aqui quando ficar pronto.');
   } catch (e) {
     reel.status = 'script'; save();
-    await bot.api.sendMessage(chatId, `❌ Não consegui iniciar o vídeo: ${e.message}`);
+    await bot.api.sendMessage(chatId, isAdmin(chatId) ? `❌ Não consegui iniciar o vídeo: ${e.message}` : CLIENT_OOPS);
     await notifyAdmins(bot, `❌ Render do reel (${client.name}): ${e.message}`, chatId);
   }
 }
@@ -674,7 +679,7 @@ async function handleReelJob(req, res) {
   if (u.searchParams.get('fail')) {
     reel.status = 'script'; save();
     res.end('ok');
-    await bot.api.sendMessage(reel.chatId, `❌ O vídeo falhou: ${body.toString().slice(0, 300)}\nPode aprovar o roteiro de novo para tentar outra vez.`).catch(() => {});
+    await bot.api.sendMessage(reel.chatId, isAdmin(reel.chatId) ? `❌ O vídeo falhou: ${body.toString().slice(0, 300)}\nPode aprovar o roteiro de novo para tentar outra vez.` : CLIENT_OOPS).catch(() => {});
     await notifyAdmins(bot, `❌ Render do reel falhou (${c.name}): ${body.toString().slice(0, 300)}`, reel.chatId);
     return true;
   }
@@ -687,7 +692,10 @@ async function handleReelJob(req, res) {
   reel.status = 'ready'; delete reel.job; save();
   res.end('ok');
   const warn = u.searchParams.get('warn');
-  if (warn) bot.api.sendMessage(reel.chatId, `⚠️ ${warn}`).catch(() => {});
+  if (warn) { // aviso técnico do render (imagem que caiu no reserva etc.): só admin
+    if (isAdmin(reel.chatId)) bot.api.sendMessage(reel.chatId, `⚠️ ${warn}`).catch(() => {});
+    else notifyAdmins(bot, `⚠️ Render de ${c.name}: ${warn}`).catch(() => {});
+  }
   autoReport(bot, c, u.searchParams.get('auto'));
   sendReelVideo(c, reel, body).catch((e) => console.error('sendReelVideo', e));
   const sheet = reelSheets.get(reel.id); reelSheets.delete(reel.id);
@@ -709,10 +717,11 @@ function setupBot(bot, only) {
         updateTenant(t.id, { telegram_chat_ids: ids }); reloadClients();
         await ctx.reply(`✅ Pronto, ${t.name}! Seu Telegram está conectado ao agente de conteúdo.
 
-Volte ao link de cadastro para terminar os outros passos, ou já me mande um tema de post.`);
+Volte ao link de cadastro para terminar os outros passos. Daqui pra frente os vídeos chegam aqui prontos e você só aprova ou descarta a postagem.`);
         return notifyAdmins(bot, `🔗 ${t.name} conectou o Telegram.`, ctx.chat.id);
       }
     }
+    if (!isAdmin(ctx.chat.id) && clientFor(ctx.chat.id, only)) return ctx.reply(CLIENT_INFO);
     return ctx.reply(
     `Olá! Sou o agente de conteúdo.\nSeu chat id: ${ctx.chat.id}\n\n` +
     `/post [tema]: crio um carrossel (sem tema eu escolho)\n/reel [tema]: crio um reel (roteiro, vídeo e postagem)\n/desempenho: como estão os últimos posts\n` +
@@ -770,12 +779,14 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   bot.command('post', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    if (!isAdmin(ctx.chat.id)) return ctx.reply(CLIENT_INFO);
     produce(bot, ctx.chat.id, c, { theme: ctx.match.trim() });
   });
 
   bot.command('reel', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
     if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    if (!isAdmin(ctx.chat.id)) return ctx.reply(CLIENT_INFO);
     // "/reel curto <tema>": versão de teste de 15 a 20s (história animada)
     const m = ctx.match.trim().match(/^(curto|teste)\b\s*(.*)$/i);
     produceReel(bot, ctx.chat.id, c, m ? { theme: m[2], short: true } : { theme: ctx.match.trim() }, only);
@@ -1156,7 +1167,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       if (reel?.slot) return nextIdeaReel(c, { replaceSlot: reel.slot, chatId, bot, only }); // troca a pauta, mantém o horário
       return produceReel(bot, chatId, c, {}, only);
     }
-    if (!reel) return ctx.reply('Esse reel não existe mais. Peça outro com /reel.');
+    if (!reel) return ctx.reply(isAdmin(chatId) ? 'Esse reel não existe mais. Peça outro com /reel.' : 'Esse vídeo não está mais disponível. O próximo chega aqui sozinho.');
     if (action === 'radj') {
       if (['rendering', 'publishing'].includes(reel.status) && !stale(reel)) return ctx.reply('⏳ Espere o vídeo atual terminar para pedir ajuste.');
       reel.awaitingFeedback = chatId; save();
@@ -1203,6 +1214,10 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       return produce(bot, ctx.chat.id, c, { previous: draft, feedback: ctx.message.text });
     }
     // confirmação solta ("pronto", "ok") nunca vira tema de post
+    if (!isAdmin(ctx.chat.id)) { // cliente: texto solto não gera post (gastaria API); o admin fica sabendo
+      notifyAdmins(bot, `💬 ${c.name} escreveu no bot: ${ctx.message.text.slice(0, 500)}`, ctx.chat.id).catch(() => {});
+      return ctx.reply(CLIENT_INFO);
+    }
     if (/^\s*(pronto|fim|ok|beleza|blz|sim|valeu)[.!]*\s*$/i.test(ctx.message.text)) return ctx.reply('Não tinha nada esperando confirmação. Se era um /roteiro, mande o comando de novo.');
     if (REEL_WORDS.test(ctx.message.text)) return produceReel(bot, ctx.chat.id, c, { theme: ctx.message.text }, only);
     produce(bot, ctx.chat.id, c, { theme: ctx.message.text });

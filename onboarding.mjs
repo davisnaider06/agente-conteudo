@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tenantByInvite, updateTenant, loadTenants } from './store.mjs';
 import { kvSet } from './kv.mjs';
-import { brandDir, brandWriteDir } from './paths.mjs';
+import { brandDir, brandWriteDir, syncBrandAssets } from './paths.mjs';
 
 const { IG_APP_ID, IG_APP_SECRET, PUBLIC_URL } = process.env;
 const V = process.env.IG_GRAPH_VERSION || 'v23.0';
@@ -96,7 +96,7 @@ function invitePage(t, bot, msg = '') {
   const all = igOk && tgOk && brandOk;
   return page(`Cadastro · ${t.name}`, `
   <h1>Olá, ${esc(t.name)} 👋</h1>
-  <p class="sub">${all ? '<span class="ok">Tudo pronto!</span> Seu agente de conteúdo já está ativo. É só conversar com ele no Telegram.' : 'Três passos rápidos para ativar o seu agente de conteúdo. Leva uns 3 minutos.'}</p>
+  <p class="sub">${all ? '<span class="ok">Tudo pronto!</span> Seu agente de conteúdo já está ativo. Os vídeos chegam prontos no Telegram e você só aprova a postagem.' : 'Três passos rápidos para ativar o seu agente de conteúdo. Leva uns 3 minutos.'}</p>
   ${msg ? `<p class="sub ok">${esc(msg)}</p>` : ''}
   <section class="step ${igOk ? 'done' : ''}"><h2><span class="n">${igOk ? '✓' : 1}</span>Conectar Instagram</h2>
     ${igOk ? `<p>Conectado como <span class="ok">@${esc(t.ig_username)}</span>.</p><a class="btn ghost" href="${esc(igUrl)}">Trocar conta</a>`
@@ -106,7 +106,7 @@ function invitePage(t, bot, msg = '') {
               <a class="btn" href="${esc(igUrl)}">Entrar com Instagram</a>`}
   </section>
   <section class="step ${tgOk ? 'done' : ''}"><h2><span class="n">${tgOk ? '✓' : 2}</span>Conectar Telegram</h2>
-    <p>${tgOk ? 'Conectado. É por lá que você aprova os posts.' : 'É por lá que você conversa com o agente e aprova cada post antes de ir pro ar. Toque no botão e depois em <b>Iniciar</b>.'}</p>
+    <p>${tgOk ? 'Conectado. É por lá que você aprova os posts.' : 'É por lá que chegam os vídeos prontos para você aprovar antes de ir pro ar. Toque no botão e depois em <b>Iniciar</b>.'}</p>
     <a class="btn ${tgOk ? 'ghost' : ''}" href="https://t.me/${esc(bot)}?start=${esc(t.invite)}">${tgOk ? 'Abrir o bot' : 'Abrir no Telegram'}</a>
   </section>
   <section class="step ${brandOk ? 'done' : ''}"><h2><span class="n">${brandOk ? '✓' : 3}</span>Sua marca</h2>
@@ -126,6 +126,27 @@ function invitePage(t, bot, msg = '') {
 
 function saveBrand(t, f) {
   const dark = f.mode !== 'light';
+  const file = path.join(brandDir(t.brand), 'brand.json');
+  const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  // marca já montada pela equipe (cores, fontes, logo): o formulário só atualiza os textos,
+  // e as cores só mudam se o cliente trocar a cor de destaque ou o fundo
+  if (old) {
+    const oldDark = old.colors?.bg !== '#F8FAFC';
+    const colorsChanged = (f.accent || '').toLowerCase() !== (old.colors?.accent || '').toLowerCase() || dark !== oldDark;
+    const brand = {
+      ...old, name: f.name, handle: f.handle || old.handle || '', tagline: f.tagline || old.tagline || '',
+      positioning: f.positioning, audience: f.audience, tone: f.tone || old.tone,
+      ...(colorsChanged ? { colors: { ...(dark
+        ? { bg: '#0B0D12', surface: '#181C24', muted: '#8B95A5', light: '#F8FAFC' }
+        : { bg: '#F8FAFC', surface: '#E6E9EF', muted: '#5B6475', light: '#0B0D12' }), accent: f.accent } } : {}),
+    };
+    const dir = brandWriteDir(t.brand);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(brand, null, 2));
+    syncBrandAssets(t.brand); // marca do repositório: leva a logo junto
+    kvSet(`brand:${t.brand}`, brand);
+    return;
+  }
   const brand = {
     name: f.name, handle: f.handle || '', tagline: f.tagline || '', promise: '',
     positioning: f.positioning, audience: f.audience,
