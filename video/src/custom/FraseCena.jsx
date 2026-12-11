@@ -21,6 +21,9 @@ const W = 1080, H = 1920;
 // ---------- utilitários ----------
 const sp = (f, at, fps, cfg = { damping: 15, mass: 0.6 }) => spring({ frame: f - at, fps, config: cfg });
 const lin = (f, a, b) => interpolate(f, [a, b], [0, 1], { ...cl, easing: ease });
+/** interpolate que aceita pontos de tempo vindos da fala fora de ordem/colados: força entrada crescente (fala rápida juntava as palavras e quebrava o render). */
+const mono = (xs) => xs.reduce((o, x, i) => [...o, i ? Math.max(x, o[i - 1] + 1) : x], []);
+const ip = (f, xs, ys, opt = cl) => interpolate(f, mono(xs), ys, opt);
 const blurIn = (a, dy = 30) => ({ opacity: a, filter: a < 0.99 ? `blur(${(1 - a) * 14}px)` : undefined, transform: `translateY(${(1 - a) * dy}px)` });
 const monoS = (size = 24, color = MUTED, ls = 5) => ({ fontFamily: MONO, fontWeight: 500, fontSize: size, letterSpacing: ls, color, whiteSpace: 'nowrap' });
 const glow = (c = CY, r = 30) => `0 0 ${r}px ${c}88, 0 0 ${r * 2}px ${c}33`;
@@ -162,7 +165,7 @@ function S1({ scene, fps, len }) {
   const f = useCurrentFrame();
   const cEsc = cueOf(scene, fps, 'escrita', 0, 1.4), cGua = cueOf(scene, fps, 'guardanapo', 0, 2.2);
   const fly = spring({ frame: f - 2, fps, config: { damping: 18, mass: 1.1, stiffness: 60 } });
-  const write = interpolate(f, [cEsc - 4, Math.max(cEsc + 20, len - 6)], [0, 1], cl);
+  const write = ip(f, [cEsc - 4, Math.max(cEsc + 20, len - 6)], [0, 1]);
   const rotY = interpolate(fly, [0, 1], [520, -16]), rotX = interpolate(fly, [0, 1], [70, 14]), z = interpolate(fly, [0, 1], [-2600, 0]);
   const drift = Math.sin(f / 30) * 3;
   const lbl = lin(f, cGua, cGua + 10);
@@ -192,7 +195,7 @@ function S2({ scene, fps, len }) {
   const sc = interpolate(f, [0, len], [0.96, 1.08]);
   // a "câmera" sobe acompanhando a linha que está sendo dita
   const line = ws[5] !== undefined && f >= ws[5] - 3 ? 2 : ws[3] !== undefined && f >= ws[3] - 3 ? 1 : 0;
-  const ty = interpolate(f, [ws[3] - 4, ws[3] + 8, ws[5] - 4, ws[5] + 8, ws[6] - 4, ws[6] + 8], [60, -60, -60, -170, -170, -230], cl);
+  const ty = ip(f, [ws[3] - 4, ws[3] + 8, ws[5] - 4, ws[5] + 8, ws[6] - 4, ws[6] + 8], [60, -60, -60, -170, -170, -230], cl);
   const box = interpolate(f, [ws[3], ws[3] + 7], [0, 1], { ...cl, easing: ease });
   const big = { fontFamily: FONT, fontWeight: 900, fontSize: 150, letterSpacing: -5, color: BG, lineHeight: 1 };
   return (
@@ -255,9 +258,9 @@ function S3({ scene, fps, len }) {
       <div style={{ position: 'absolute', left: 110, top: 1080, width: 860, height: 230, border: `1.5px solid ${CY}55`, borderRadius: 12, background: `${SURF}dd`, ...blurIn(meter, 30),
         transform: `translateX(${glitchOn ? (random(`gx${f}`) - 0.5) * 40 : 0}px)`, filter: glitchOn ? `drop-shadow(8px 0 0 #FF2E88aa) drop-shadow(-8px 0 0 ${CY}aa)` : (meter < 0.99 ? `blur(${(1 - meter) * 14}px)` : undefined) }}>
         <div style={{ position: 'absolute', left: 28, top: 20, ...monoS(22, CY, 6) }}>REAÇÃO DE QUEM LÊ</div>
-        <div style={{ position: 'absolute', right: 28, top: 14, fontFamily: FONT, fontWeight: 800, fontSize: 54, color: f >= cNing ? '#FF5A7A' : LIGHT }}>{Math.round(interpolate(f, [cArr, cNing], [12, 0], cl))}%</div>
+        <div style={{ position: 'absolute', right: 28, top: 14, fontFamily: FONT, fontWeight: 800, fontSize: 54, color: f >= cNing ? '#FF5A7A' : LIGHT }}>{Math.round(ip(f, [cArr, cNing], [12, 0]))}%</div>
         <svg width="860" height="230" style={{ position: 'absolute', left: 0, top: 0 }}>
-          <path d={`M30 150 ${Array.from({ length: 40 }, (_, k) => { const x = 30 + k * 20.5; const amp = interpolate(f, [cArr, cNing], [26, 0], cl); return `L${x} ${150 + (k % 7 === 3 ? -amp * 2 : Math.sin(k * 1.7) * amp * 0.3)}`; }).join(' ')}`}
+          <path d={`M30 150 ${Array.from({ length: 40 }, (_, k) => { const x = 30 + k * 20.5; const amp = ip(f, [cArr, cNing], [26, 0]); return `L${x} ${150 + (k % 7 === 3 ? -amp * 2 : Math.sin(k * 1.7) * amp * 0.3)}`; }).join(' ')}`}
             fill="none" stroke={f >= cNing ? '#FF5A7A' : CY} strokeWidth="4" strokeDasharray="1000" strokeDashoffset={1000 - meter * 1000} style={{ filter: `drop-shadow(0 0 8px ${CY})` }} />
         </svg>
       </div>
@@ -379,7 +382,7 @@ function S5({ scene, fps, len }) {
 function S6({ scene, fps, len }) {
   const f = useCurrentFrame();
   const cOnde = cueOf(scene, fps, 'segunda', 0, 0.1), cRua = cueOf(scene, fps, 'rua', 0, 1.2), cLuz = cueOf(scene, fps, 'luz', 0, 2.6), cDela = cueOf(scene, fps, 'dela', 0, 3.8);
-  const lit = interpolate(f, [cLuz - 2, cLuz + 4, cLuz + 6, cLuz + 12], [0, 0.85, 0.5, 1], cl);
+  const lit = ip(f, [cLuz - 2, cLuz + 4, cLuz + 6, cLuz + 12], [0, 0.85, 0.5, 1], cl);
   const street = sp(f, 0, fps);
   const pan = interpolate(f, [0, len], [120, 380]);
   const tag = lin(f, cDela - 2, cDela + 10);
@@ -442,8 +445,8 @@ function S8({ scene, fps, len }) {
   const aA = 1 - lin(f, ws[iO] - 6, ws[iO]);
   const aB = phaseC ? 1 - lin(f, ws[iQue] - 6, ws[iQue]) : 1;
   const sente = spring({ frame: f - ws[iSente] + 2, fps, config: { damping: 10, mass: 0.6 } });
-  const tilt = interpolate(f, [ws[iQue], len], [-8, -3], cl);
-  const bars = interpolate(f, [ws[iCom] - 4, len + 6], [-150, 2700], cl);
+  const tilt = ip(f, [ws[iQue], len], [-8, -3]);
+  const bars = ip(f, [ws[iCom] - 4, len + 6], [-150, 2700], cl);
   const words = scene.words;
   const W8 = (i, style) => <Word key={i} f={f} at={ws[i]} id={`s8w${i}`} style={{ marginRight: '0.24em', ...style }}>{words[i].text.replace(/[,:?.]/g, '')}</Word>;
   return (
@@ -553,7 +556,7 @@ function S10({ scene, fps, len }) {
   const q = sp(f, cQual - 3, fps);
   const box = sp(f, cEsc - 4, fps);
   const typed = 'A frase da minha marca é...';
-  const n = Math.floor(interpolate(f, [cEsc, cCom + 10], [0, typed.length], cl));
+  const n = Math.floor(ip(f, [cEsc, cCom + 10], [0, typed.length]));
   const send = sp(f, cCom + 6, fps, { damping: 8, mass: 0.5 });
   const endA = sp(f, cVira - 4, fps);
   return (
