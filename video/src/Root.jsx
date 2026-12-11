@@ -6,6 +6,7 @@ import { CremeFilme } from './custom/CremeFilme.jsx';
 import { Auto } from './custom/Auto.jsx';
 import { InsertHud } from './custom/InsertHud.jsx';
 import { FraseCena } from './custom/FraseCena.jsx';
+import { InsertAd, INSERT_AD_SECONDS } from './custom/InsertAd.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -23,6 +24,7 @@ export const Root = () => (
   <Composition id="CremeFilme" component={CremeFilme} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="InsertHud" component={InsertHud} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="FraseCena" component={FraseCena} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
+  <Composition id="InsertAd" component={InsertAd} fps={FPS} width={1080} height={1920} durationInFrames={Math.round(INSERT_AD_SECONDS * FPS)} defaultProps={{ feed: [], music: null }} />
   {/* sob medida automático: motion em 1080x1920; mascote/história no tamanho do molde (720x1280) com a camada escrita por cima */}
   <Composition id="Auto" component={Auto} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={sample}
     calculateMetadata={({ props }) => ({ ...meta({ props }), ...(['mascote', 'historia'].includes(props.script?.kind) ? { width: 720, height: 1280 } : {}) })} />
