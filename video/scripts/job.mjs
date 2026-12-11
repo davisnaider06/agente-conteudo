@@ -102,6 +102,8 @@ try {
     }
     const wf = path.join(tmp, 'words-all.json');
     fs.writeFileSync(wf, JSON.stringify(words));
+    // mode "voice": só a narração + tempos por palavra (tar em out/reel.mp4), para montar e renderizar o vídeo fora do Actions
+    if (job.voiceOnly) { execFileSync('tar', ['-cf', OUT, '-C', tmp, 'scene-0.mp3', 'words-all.json']); process.exit(0); }
     execFileSync('python3', [path.join(ROOT, 'scripts', 'custom_prep.py'), rot, mp3, wf, PUB], { stdio: 'inherit' });
     // imagens próprias do vídeo (ex.: logo.png do cliente) vão para public/
     for (const fn of fs.readdirSync(dir)) if (/\.(png|jpe?g|webp|svg)$/i.test(fn)) fs.copyFileSync(path.join(dir, fn), path.join(PUB, fn));
