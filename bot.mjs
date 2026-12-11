@@ -1003,9 +1003,9 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     // replanejou: o reel pendente de um horário que saiu do plano é descartado (senão ele segura a agenda)
     const old = state.reels[c.id];
     let dropped = '';
-    if (old?.slot && old.status !== 'publishing' && nextSlot(plan, old.slot - 1) !== old.slot) {
+    if (old && old.status !== 'publishing' && (old.slot ? nextSlot(plan, old.slot - 1) !== old.slot : ['script', 'ready'].includes(old.status))) { // reel manual parado também sai: senão segura a agenda
       if (old.videoUrl) deleteFiles(`${c.id}/${old.id}/`).catch(() => {});
-      delete state.reels[c.id]; dropped = `\n🗑️ Descartei o reel pendente de ${fmtSlot(old.slot)} (${old.title}).`;
+      delete state.reels[c.id]; dropped = `\n🗑️ Descartei o reel pendente${old.slot ? ` de ${fmtSlot(old.slot)}` : ''} (${old.title}).`;
     }
     state.doneSlots[c.id] = Math.min(state.doneSlots[c.id] ?? 0, Date.now()); save();
     const next = nextSlot(plan, Math.max(Date.now(), state.doneSlots[c.id] ?? 0));
