@@ -11,7 +11,10 @@ import {
 } from 'remotion';
 import { useFonts, Sfx, cueOf, norm } from './lib.jsx';
 
-const BG = '#030817', SURF = '#0F1D38', MUTED = '#B4C1D1', LIGHT = '#F2F6FB', CY = '#4FC8FF', DEEP = '#0A1A3A';
+// Paleta da referência: preto puro, UMA cor de brilho forte (vermelho) e texto branco/amarelo-laranja com bloom.
+// (Para a cor da marca Insert, trocar só CY por '#4FC8FF'.)
+const BG = '#000000', SURF = '#140707', MUTED = '#CFC2C2', LIGHT = '#FFFFFF', CY = '#FF3326', DEEP = '#3A0606';
+const YEL = '#FFD23F', ORG = '#FF8A1F';
 const WARM = '#FFD9A0'; // luz de lâmpada (só dentro da "cena": porta, vitrine, xícara)
 const FONT = 'Archivo', MONO = 'IBM Plex Mono', HAND = 'Caveat';
 const cl = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
@@ -128,19 +131,19 @@ function Street({ w = W, h = 900, lit = 0, frame = 0, pan = 0 }) {
   const blds = [[0, 520, 300], [300, 640, 260], [560, 470, 280], [840, 600, 320], [1160, 540, 260], [1420, 660, 300]];
   return (
     <div style={{ position: 'relative', width: w, height: h, overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, #02040B 0%, #071233 55%, #10265A 82%, #0A1636 100%)` }} />
+      <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, #000000 0%, #0B0404 50%, #2A0B06 82%, #120505 100%)` }} />
       {Array.from({ length: 30 }, (_, i) => (
         <div key={i} style={{ position: 'absolute', left: random(`st${i}`) * w, top: random(`sy${i}`) * h * 0.4, width: 2, height: 2, borderRadius: 1, background: LIGHT, opacity: 0.2 + random(`so${i}`) * 0.4 * (0.6 + Math.sin(frame / 10 + i) * 0.4) }} />
       ))}
       <div style={{ position: 'absolute', left: -pan, top: 0, width: 1800, height: h }}>
         {blds.map(([x, bh, bw], i) => (
-          <div key={i} style={{ position: 'absolute', left: x, bottom: 120, width: bw - 12, height: bh, background: i === 3 ? '#0B1634' : '#060D24', borderTop: `2px solid ${CY}22` }}>
+          <div key={i} style={{ position: 'absolute', left: x, bottom: 120, width: bw - 12, height: bh, background: i === 3 ? '#121215' : '#0B0B0D', borderTop: `2px solid ${CY}22` }}>
             {Array.from({ length: Math.floor(bh / 90) * 3 }, (_, k) => (
-              <div key={k} style={{ position: 'absolute', left: 26 + (k % 3) * ((bw - 60) / 3), top: 30 + Math.floor(k / 3) * 90, width: (bw - 90) / 3, height: 46, background: '#0C1838', border: '1px solid #ffffff08' }} />
+              <div key={k} style={{ position: 'absolute', left: 26 + (k % 3) * ((bw - 60) / 3), top: 30 + Math.floor(k / 3) * 90, width: (bw - 90) / 3, height: 46, background: '#18181C', border: '1px solid #ffffff08' }} />
             ))}
             {i === 3 ? (
               // a padaria: vitrine no térreo
-              <div style={{ position: 'absolute', left: 30, right: 30, bottom: 0, height: 210, background: lit > 0 ? `linear-gradient(180deg, ${WARM} 0%, #FFB347 100%)` : '#0C1838',
+              <div style={{ position: 'absolute', left: 30, right: 30, bottom: 0, height: 210, background: lit > 0 ? `linear-gradient(180deg, ${WARM} 0%, #FFB347 100%)` : '#18181C',
                 opacity: 0.25 + lit * 0.75, boxShadow: lit > 0 ? `0 0 ${80 * lit}px ${WARM}cc, 0 0 ${200 * lit}px ${WARM}55` : 'none', border: `3px solid #000` }}>
                 <div style={{ position: 'absolute', left: '50%', top: 20, bottom: 0, width: 6, background: '#1a1208', opacity: 0.6 }} />
                 <div style={{ position: 'absolute', left: 30, bottom: 34, width: 60, height: 60, borderRadius: '50%', background: '#B86A2E', opacity: lit * 0.8 }} />
@@ -152,7 +155,7 @@ function Street({ w = W, h = 900, lit = 0, frame = 0, pan = 0 }) {
         {/* luz da vitrine no chão */}
         <div style={{ position: 'absolute', left: 820, bottom: 0, width: 360, height: 140, background: `radial-gradient(ellipse at 50% 0%, ${WARM}${Math.round(lit * 150).toString(16).padStart(2, '0')} 0%, transparent 70%)` }} />
       </div>
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 120, background: 'linear-gradient(180deg, #050A1C, #02040B)' }} />
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 120, background: 'linear-gradient(180deg, #0A0A0C, #000000)' }} />
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 118, height: 2, background: `${CY}33` }} />
     </div>
   );
@@ -177,7 +180,6 @@ function S1({ scene, fps, len }) {
           <Napkin size={640} write={write} frame={f} />
         </div>
       </AbsoluteFill>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 1090, textAlign: 'center', ...monoS(24, CY, 8), ...blurIn(lbl, 16) }}>IDEIA ORIGINAL // 1 FRASE</div>
       <Sfx at={2} name="whoosh" volume={0.55} />
       <Sfx at={Math.round(fps * 0.9)} name="impact" volume={0.35} />
       <Sfx at={cEsc} name="type" volume={0.25} />
@@ -197,7 +199,7 @@ function S2({ scene, fps, len }) {
   const line = ws[5] !== undefined && f >= ws[5] - 3 ? 2 : ws[3] !== undefined && f >= ws[3] - 3 ? 1 : 0;
   const ty = ip(f, [ws[3] - 4, ws[3] + 8, ws[5] - 4, ws[5] + 8, ws[6] - 4, ws[6] + 8], [60, -60, -60, -170, -170, -230], cl);
   const box = interpolate(f, [ws[3], ws[3] + 7], [0, 1], { ...cl, easing: ease });
-  const big = { fontFamily: FONT, fontWeight: 900, fontSize: 150, letterSpacing: -5, color: BG, lineHeight: 1 };
+  const big = { fontFamily: FONT, fontWeight: 900, fontSize: 132, letterSpacing: -5, color: BG, lineHeight: 1 };
   return (
     <AbsoluteFill>
       {/* luz de projetor branca com vinheta (fundo claro da referência) */}
@@ -220,11 +222,10 @@ function S2({ scene, fps, len }) {
           <Word f={f} at={ws[5]} id="w5">bairro</Word>
         </div>
         <div style={{ ...big, marginTop: 6, position: 'relative', display: 'inline-block' }}>
-          <Word f={f} at={ws[6]} id="w6" style={{ color: '#0A62A8' }}>inteiro.</Word>
+          <Word f={f} at={ws[6]} id="w6" style={{ color: CY }}>inteiro.</Word>
           <div style={{ position: 'absolute', left: 0, bottom: -8, height: 16, width: '100%', background: CY, transform: `scaleX(${lin(f, ws[6] + 4, ws[6] + 14)})`, transformOrigin: 'left' }} />
         </div>
       </div>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 1420, textAlign: 'center', ...monoS(22, BG, 8), opacity: 0.55 * (line >= 0 ? 1 : 0) }}>A FRASE DA MARCA</div>
       {ws.map((at, i) => <Sfx key={i} at={at - 2} name={i === 3 ? 'impact' : 'swipe'} volume={i === 3 ? 0.3 : 0.32} />)}
     </AbsoluteFill>
   );
@@ -254,16 +255,6 @@ function S3({ scene, fps, len }) {
           );
         })}
       </AbsoluteFill>
-      {/* medidor de emoção: linha reta */}
-      <div style={{ position: 'absolute', left: 110, top: 1080, width: 860, height: 230, border: `1.5px solid ${CY}55`, borderRadius: 12, background: `${SURF}dd`, ...blurIn(meter, 30),
-        transform: `translateX(${glitchOn ? (random(`gx${f}`) - 0.5) * 40 : 0}px)`, filter: glitchOn ? `drop-shadow(8px 0 0 #FF2E88aa) drop-shadow(-8px 0 0 ${CY}aa)` : (meter < 0.99 ? `blur(${(1 - meter) * 14}px)` : undefined) }}>
-        <div style={{ position: 'absolute', left: 28, top: 20, ...monoS(22, CY, 6) }}>REAÇÃO DE QUEM LÊ</div>
-        <div style={{ position: 'absolute', right: 28, top: 14, fontFamily: FONT, fontWeight: 800, fontSize: 54, color: f >= cNing ? '#FF5A7A' : LIGHT }}>{Math.round(ip(f, [cArr, cNing], [12, 0]))}%</div>
-        <svg width="860" height="230" style={{ position: 'absolute', left: 0, top: 0 }}>
-          <path d={`M30 150 ${Array.from({ length: 40 }, (_, k) => { const x = 30 + k * 20.5; const amp = ip(f, [cArr, cNing], [26, 0]); return `L${x} ${150 + (k % 7 === 3 ? -amp * 2 : Math.sin(k * 1.7) * amp * 0.3)}`; }).join(' ')}`}
-            fill="none" stroke={f >= cNing ? '#FF5A7A' : CY} strokeWidth="4" strokeDasharray="1000" strokeDashoffset={1000 - meter * 1000} style={{ filter: `drop-shadow(0 0 8px ${CY})` }} />
-        </svg>
-      </div>
       <Sfx at={cToda} name="pop" volume={0.3} />
       <Sfx at={cToda + 4} name="pop" volume={0.25} />
       <Sfx at={cToda + 8} name="pop" volume={0.25} />
@@ -316,7 +307,6 @@ function S4({ scene, fps, len }) {
           cena de<br /><span style={{ color: CY }}>cinema</span>
         </div>
       ) : null}
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 1150, textAlign: 'center', ...monoS(26, CY, 10), ...blurIn(orbit, 16) }}>4 PERGUNTAS</div>
       <Sfx at={cCena - 2} name="riser" volume={0.3} />
       <Sfx at={cQuat - 3} name="impact" volume={0.55} />
       <Sfx at={cPerg} name="swipe" volume={0.35} />
@@ -324,17 +314,7 @@ function S4({ scene, fps, len }) {
   );
 }
 
-/** Rótulo de pergunta "01 — QUEM" no topo das cenas 5 a 8. */
-function QLabel({ n, t, f, at }) {
-  const a = sp(f, at - 3, fps30);
-  return (
-    <div style={{ position: 'absolute', left: 110, top: 210, display: 'flex', alignItems: 'baseline', gap: 22, ...blurIn(a, 20) }}>
-      <span style={{ fontFamily: FONT, fontWeight: 900, fontSize: 110, color: CY, textShadow: glow(CY, 20), letterSpacing: -3 }}>{String(n).padStart(2, '0')}</span>
-      <span style={{ ...monoS(34, LIGHT, 10), fontWeight: 600 }}>{t}</span>
-    </div>
-  );
-}
-const fps30 = 30;
+
 
 // 5. "Primeira: quem está ali? Uma padeira, cinco da manhã, abrindo a porta sozinha." — relógio 05:00, porta abrindo em contraluz
 function S5({ scene, fps, len }) {
@@ -348,26 +328,23 @@ function S5({ scene, fps, len }) {
   const hh = mins >= 60 ? '05' : '04', mm = mins >= 60 ? '00' : String(mins).padStart(2, '0');
   return (
     <AbsoluteFill>
-      <QLabel n={1} t="QUEM" f={f} at={cQuem} />
       {/* relógio */}
       <div style={{ position: 'absolute', right: 110, top: 225, fontFamily: MONO, fontWeight: 600, fontSize: 70, color: LIGHT, letterSpacing: 4, ...blurIn(clock, 20), textShadow: glow(CY, 14) }}>{hh}:{mm}<span style={{ fontSize: 28, color: CY, marginLeft: 12 }}>AM</span></div>
       {/* parede e porta */}
       <AbsoluteFill style={{ perspective: 1500 }}>
-        <div style={{ position: 'absolute', left: 140, top: 400, width: 800, height: 860, background: 'linear-gradient(180deg, #08112A, #050B1D)', border: `1px solid ${CY}22` }}>
+        <div style={{ position: 'absolute', left: 140, top: 330, width: 800, height: 860, background: 'linear-gradient(180deg, #0E0E11, #060607)', border: `1px solid ${CY}22` }}>
           {/* vão da porta com luz */}
           <div style={{ position: 'absolute', left: 230, top: 150, width: 340, height: 710, background: `linear-gradient(180deg, ${WARM} 0%, #FFB45A 100%)`, opacity: 0.1 + door * 0.9, boxShadow: door > 0.05 ? `0 0 ${140 * door}px ${WARM}88` : 'none' }} />
           {/* silhueta */}
-          <div style={{ position: 'absolute', left: 400 - 95, top: 860 - 420, opacity: baker, transform: `translateY(${(1 - baker) * 30}px)`, filter: baker < 0.99 ? `blur(${(1 - baker) * 10}px)` : undefined }}><Baker h={420} c={door > 0.3 ? '#02050F' : '#1B2A4E'} /></div>
+          <div style={{ position: 'absolute', left: 400 - 95, top: 860 - 420, opacity: baker, transform: `translateY(${(1 - baker) * 30}px)`, filter: baker < 0.99 ? `blur(${(1 - baker) * 10}px)` : undefined }}><Baker h={420} c={door > 0.3 ? '#02050F' : '#2A2A30'} /></div>
           {/* folha da porta */}
-          <div style={{ position: 'absolute', left: 230, top: 150, width: 340, height: 710, transformOrigin: 'left', transform: `rotateY(${-door * 78}deg)`, background: 'linear-gradient(90deg, #0E1A3A, #132550)', border: `2px solid ${CY}44`, boxShadow: '0 0 40px #000' }}>
+          <div style={{ position: 'absolute', left: 230, top: 150, width: 340, height: 710, transformOrigin: 'left', transform: `rotateY(${-door * 78}deg)`, background: 'linear-gradient(90deg, #17171B, #222228)', border: `2px solid ${CY}44`, boxShadow: '0 0 40px #000' }}>
             <div style={{ position: 'absolute', left: 40, right: 40, top: 50, height: 260, border: `2px solid ${CY}33` }} />
             <div style={{ position: 'absolute', left: 40, right: 40, top: 360, height: 300, border: `2px solid ${CY}33` }} />
             <div style={{ position: 'absolute', right: 30, top: 380, width: 16, height: 16, borderRadius: 8, background: CY }} />
           </div>
           {/* luz no chão */}
           <div style={{ position: 'absolute', left: 120, right: 120, top: 860, height: 200, background: `radial-gradient(ellipse at 50% 0%, ${WARM}99 0%, transparent 65%)`, opacity: door }} />
-          <div style={{ position: 'absolute', left: 20, top: 30, ...monoS(20, `${CY}aa`, 4), opacity: baker }}>PERSONAGEM: PADEIRA</div>
-          <div style={{ position: 'absolute', right: 20, top: 30, ...monoS(20, `${CY}aa`, 4), opacity: solo }}>1 PESSOA · RUA VAZIA</div>
         </div>
       </AbsoluteFill>
       <Sfx at={cPad - 2} name="pop" volume={0.3} />
@@ -388,11 +365,9 @@ function S6({ scene, fps, len }) {
   const tag = lin(f, cDela - 2, cDela + 10);
   return (
     <AbsoluteFill>
-      <QLabel n={2} t="ONDE" f={f} at={cOnde} />
-      <div style={{ position: 'absolute', left: 60, top: 400, width: 960, height: 860, borderRadius: 16, overflow: 'hidden', border: `1.5px solid ${CY}44`, ...blurIn(street, 30) }}>
+      <div style={{ position: 'absolute', left: 60, top: 330, width: 960, height: 860, borderRadius: 16, overflow: 'hidden', boxShadow: `0 0 120px ${CY}33`, ...blurIn(street, 30) }}>
         <div style={{ transform: `scale(${1 + lit * 0.06})`, transformOrigin: '60% 80%' }}><Street w={960} h={860} lit={lit} frame={f} pan={pan} /></div>
       </div>
-      <div style={{ position: 'absolute', left: 120, top: 1180, ...monoS(22, WARM, 5), opacity: tag }}>● ÚNICA LUZ ACESA · 05:02</div>
       <Sfx at={cRua - 2} name="swipe" volume={0.3} />
       <Sfx at={cLuz - 2} name="shutter" volume={0.5} />
       <Sfx at={cLuz} name="ding" volume={0.25} />
@@ -412,8 +387,7 @@ function S7({ scene, fps, len }) {
   const ln = `3px solid ${ok ? CY : LIGHT}`;
   return (
     <AbsoluteFill>
-      <QLabel n={3} t="CÂMERA" f={f} at={cComo} />
-      <div style={{ position: 'absolute', left: 80, top: 400, width: 920, height: 860, borderRadius: 18, overflow: 'hidden', background: 'radial-gradient(circle at 50% 55%, #1A2A4A 0%, #060C1E 70%)', ...blurIn(vf, 30) }}>
+      <div style={{ position: 'absolute', left: 80, top: 330, width: 920, height: 860, borderRadius: 18, overflow: 'hidden', background: 'radial-gradient(circle at 50% 55%, #221414 0%, #050404 70%)', ...blurIn(vf, 30) }}>
         {/* luz quente atrás da xícara */}
         <div style={{ position: 'absolute', left: 260, top: 260, width: 400, height: 400, borderRadius: '50%', background: WARM, opacity: 0.22, filter: 'blur(90px)' }} />
         <div style={{ position: 'absolute', left: 460 - 190, top: 170, transform: `scale(${zoom})`, transformOrigin: '50% 30%', filter: focus > 0.3 ? `blur(${focus}px)` : undefined }}>
@@ -426,7 +400,6 @@ function S7({ scene, fps, len }) {
         <div style={{ position: 'absolute', left: 70, top: 66, ...monoS(22, LIGHT, 4), display: 'flex', gap: 10, alignItems: 'center' }}><span style={{ width: 14, height: 14, borderRadius: 7, background: '#FF3B4E', opacity: Math.floor(f / 12) % 2 ? 0.3 : 1 }} />REC</div>
         <div style={{ position: 'absolute', right: 70, top: 66, ...monoS(22, ok ? CY : LIGHT, 4) }}>{ok ? 'AF ✓ FOCO' : 'AF ···'}</div>
         <div style={{ position: 'absolute', left: 70, bottom: 64, ...monoS(22, MUTED, 4) }}>85MM · F/1.4</div>
-        <div style={{ position: 'absolute', right: 70, bottom: 64, ...monoS(22, WARM, 4), opacity: lin(f, cXic, cXic + 8) }}>1ª XÍCARA DO DIA</div>
       </div>
       <Sfx at={cComo - 2} name="shutter" volume={0.35} />
       <Sfx at={cPerto + 12} name="tick" volume={0.5} />
@@ -450,7 +423,7 @@ function S8({ scene, fps, len }) {
   const words = scene.words;
   const W8 = (i, style) => <Word key={i} f={f} at={ws[i]} id={`s8w${i}`} style={{ marginRight: '0.24em', ...style }}>{words[i].text.replace(/[,:?.]/g, '')}</Word>;
   return (
-    <AbsoluteFill style={{ background: '#01030A' }}>
+    <AbsoluteFill style={{ background: '#000000' }}>
       <div style={{ position: 'absolute', left: W / 2 - 560, top: 300, width: 1120, height: 1120, borderRadius: '50%', background: `radial-gradient(circle, ${CY}2a 0%, transparent 60%)`, opacity: phaseB ? 1 : 0.5 }} />
       {/* fase A: "E a quarta, a mais importante" */}
       {aA > 0 ? (
@@ -532,15 +505,6 @@ function S9({ scene, fps, len }) {
           {Array.from({ length: 60 }, (_, k) => { const hgt = 6 + Math.abs(Math.sin(k * 0.7 + f / 3)) * 30 * (0.5 + random(`sw${k}`) * 0.5); return <rect key={k} x={30 + k * 14} y={40 - hgt / 2} width="6" height={hgt} rx="3" fill={CY} opacity="0.8" />; })}
         </svg>
       </div>
-      <div style={{ position: 'absolute', left: 90, right: 90, top: 1090, display: 'flex', justifyContent: 'space-between' }}>
-        {chips.map(([t, at], i) => {
-          const a = sp(f, at - 3, fps);
-          return (
-            <div key={t} style={{ padding: '14px 22px', borderRadius: 40, border: `2px solid ${a > 0.5 ? CY : `${CY}44`}`, background: a > 0.5 ? `${CY}22` : 'transparent', ...monoS(24, a > 0.5 ? LIGHT : `${MUTED}88`, 3),
-              boxShadow: a > 0.5 ? glow(CY, 10) : 'none', transform: `scale(${0.85 + a * 0.15})` }}>{t}</div>
-          );
-        })}
-      </div>
       <Sfx at={cIns - 2} name="pop" volume={0.3} />
       <Sfx at={cFil - 3} name="impact" volume={0.5} />
       {chips.map(([t, at]) => <Sfx key={t} at={at - 2} name="tick" volume={0.4} />)}
@@ -562,9 +526,8 @@ function S10({ scene, fps, len }) {
   return (
     <AbsoluteFill>
       <div style={{ position: 'absolute', left: 110, right: 110, top: 300, opacity: 1 - endA * 0.85, filter: endA > 0.01 ? `blur(${endA * 8}px)` : undefined }}>
-        <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: 112, lineHeight: 1.02, letterSpacing: -3, color: LIGHT, ...blurIn(q, 30) }}>Qual é a <span style={{ color: CY, textShadow: glow(CY, 22) }}>frase</span> da sua marca?</div>
-        <div style={{ marginTop: 80, borderRadius: 26, background: `${SURF}ee`, border: `1.5px solid ${CY}66`, padding: '28px 30px', display: 'flex', alignItems: 'center', gap: 22, ...blurIn(box, 40), boxShadow: `0 0 50px ${CY}22` }}>
-          <div style={{ width: 74, height: 74, borderRadius: 37, background: `linear-gradient(135deg, ${CY}, #2B5DFF)`, flexShrink: 0 }} />
+        <div style={{ marginTop: 260, borderRadius: 26, background: `${SURF}ee`, border: `1.5px solid ${CY}66`, padding: '28px 30px', display: 'flex', alignItems: 'center', gap: 22, ...blurIn(box, 40), boxShadow: `0 0 50px ${CY}22` }}>
+          <div style={{ width: 74, height: 74, borderRadius: 37, background: `linear-gradient(135deg, ${CY}, ${ORG})`, flexShrink: 0 }} />
           <div style={{ fontFamily: FONT, fontWeight: 500, fontSize: 40, color: n ? LIGHT : `${MUTED}88`, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden' }}>
             {n ? typed.slice(0, n) : 'Adicione um comentário...'}<span style={{ opacity: Math.floor(f / 8) % 2 ? 0 : 1, color: CY }}>|</span>
           </div>
@@ -572,13 +535,11 @@ function S10({ scene, fps, len }) {
             <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke={send > 0.5 ? BG : CY} strokeWidth="2.4" strokeLinejoin="round"><path d="M4 12l16-8-6 16-3-6.5z" /></svg>
           </div>
         </div>
-        <div style={{ marginTop: 24, ...monoS(22, `${CY}aa`, 5), opacity: lin(f, cCom, cCom + 8) }}>↓ NOS COMENTÁRIOS</div>
       </div>
       {/* fechamento com logo (como o fim da referência) */}
       <div style={{ position: 'absolute', left: 0, right: 0, top: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', opacity: endA, transform: `scale(${0.9 + endA * 0.1})`, filter: endA < 0.99 ? `blur(${(1 - endA) * 14}px)` : undefined }}>
-        <Img src={staticFile('logo.png')} style={{ width: 720, filter: `drop-shadow(0 0 24px ${CY}aa) drop-shadow(0 0 60px ${CY}55)` }} />
+        <Img src={staticFile('logo.png')} style={{ width: 860, filter: `drop-shadow(0 0 20px ${CY}) drop-shadow(0 0 70px ${CY}88)` }} />
         <div style={{ marginTop: 34, fontFamily: FONT, fontWeight: 500, fontSize: 40, color: LIGHT, letterSpacing: 1 }}>Dê Play na sua imaginação.</div>
-        <div style={{ marginTop: 16, ...monoS(22, CY, 8) }}>FILMES COM IA GENERATIVA</div>
       </div>
       <Sfx at={cQual - 2} name="swipe" volume={0.3} />
       {Array.from({ length: 6 }, (_, k) => <Sfx key={k} at={cEsc + k * 5} name="type" volume={0.22} />)}
@@ -601,12 +562,29 @@ function phrasesOf(words) {
   words.forEach((w, i) => {
     cur.push(w);
     const gap = words[i + 1] ? words[i + 1].start - w.end : 0;
-    if (/[.,:?!]$/.test(w.text) || cur.length >= 5 || gap > 0.35) { out.push(cur); cur = []; }
+    if (/[.,:?!]$/.test(w.text) || cur.length >= 4 || gap > 0.35) { out.push(cur); cur = []; }
   });
   if (cur.length) out.push(cur);
   return out;
 }
-function Caption({ scene, frame, fps }) {
+/** Palavra que escorre (o "MOTION" derretendo da referência). */
+function Drip({ f, color }) {
+  const g = interpolate(f, [4, 30], [0, 1], { ...cl, easing: Easing.out(Easing.quad) });
+  return (
+    <>{[8, 22, 37, 51, 66, 80, 92].map((x, k) => {
+      const h = (30 + random(`dr${k}`) * 110) * g;
+      return (
+        <span key={k} style={{ position: 'absolute', left: `${x}%`, top: '78%', width: 14 + random(`dw${k}`) * 8, height: h, background: color, borderRadius: '0 0 12px 12px', boxShadow: glow(color, 10) }}>
+          <span style={{ position: 'absolute', left: -4, bottom: -12, width: 22 + random(`dw${k}`) * 6, height: 22 + random(`dw${k}`) * 6, borderRadius: '50%', background: color }} />
+        </span>
+      );
+    })}</>
+  );
+}
+
+/** Tipografia cinética da fala: frase atual grande, palavra a palavra com rastro, bloco inclinado girando devagar.
+ *  Palavra-chave alterna vermelho com brilho e amarelo-laranja em degradê (as duas cores de texto da referência). */
+function Kinetic({ scene, frame, fps, top = 1250 }) {
   const t = scene.start + frame / fps;
   const phrases = phrasesOf(scene.words);
   let idx = phrases.findIndex((p, i) => t < (phrases[i + 1]?.[0].start ?? 1e9) - 0.05);
@@ -614,32 +592,46 @@ function Caption({ scene, frame, fps }) {
   const p = phrases[idx];
   const nextStart = phrases[idx + 1]?.[0].start;
   const leave = nextStart ? interpolate((nextStart - t) * fps, [0, 5], [1, 0], cl) : 0;
+  const born = (t - p[0].start) * fps;
+  const [defs, flt] = hblur(`kin${idx}`, leave * 60);
+  const rotY = Math.sin(frame / 40) * 10, rotX = 8 + Math.sin(frame / 55) * 4;
   return (
-    <div style={{ position: 'absolute', left: 80, right: 80, top: 1360, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', columnGap: 18, rowGap: 4,
-      fontFamily: FONT, lineHeight: 1.12, opacity: 1 - leave, filter: leave ? `blur(${leave * 14}px)` : undefined, transform: `translateY(${-leave * 30}px)` }}>
-      {p.map((w, i) => {
-        const f = (t - w.start) * fps + 3;
-        const a = interpolate(f, [0, 9], [0, 1], { ...cl, easing: ease });
-        const key = KEYS.has(norm(w.text));
-        return (
-          <span key={i} style={{ display: 'inline-block', opacity: a, filter: a < 0.99 ? `blur(${(1 - a) * 16}px)` : undefined, transform: `translateY(${(1 - a) * 26}px)`,
-            fontWeight: key ? 800 : 500, fontSize: key ? 72 : 62, color: key ? CY : LIGHT, letterSpacing: -0.5, textShadow: key ? glow(CY, 20) : `0 0 20px ${BG}, 0 2px 10px #000` }}>
-            {w.text.replace(/['"“”‘’]/g, '')}
-          </span>
-        );
-      })}
-    </div>
+    <AbsoluteFill style={{ perspective: 1300, pointerEvents: 'none' }}>
+      {defs}
+      <div style={{ position: 'absolute', left: 60, right: 60, top, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', columnGap: 24, rowGap: 0,
+        fontFamily: FONT, lineHeight: 1.02, opacity: 1 - leave * 0.6, filter: flt,
+        transform: `translateX(${-leave * 260}px) rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${-4 + interpolate(born, [0, 40], [-3, 0], cl)}deg)` }}>
+        {p.map((w, i) => {
+          const f = (t - w.start) * fps + 2;
+          const a = interpolate(f, [0, 7], [0, 1], { ...cl, easing: ease });
+          const n = norm(w.text);
+          const key = KEYS.has(n);
+          const yel = key && (n.length + i) % 2 === 0;
+          const drip = n === 'ninguem';
+          const [d2, f2] = hblur(`kw${idx}-${i}`, (1 - a) * 36);
+          const col = key ? (yel ? YEL : CY) : LIGHT;
+          return (
+            <span key={i} style={{ position: 'relative', display: 'inline-block', opacity: a, transform: `translateX(${(1 - a) * 120}px) scale(${0.9 + a * 0.1})`, filter: f2,
+              fontWeight: 900, fontSize: key ? 124 : 104, letterSpacing: key ? -4 : -3,
+              ...(yel ? { background: `linear-gradient(180deg, ${YEL} 0%, ${ORG} 100%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' } : { color: col }),
+              textShadow: yel ? undefined : key ? glow(CY, 26) : `0 0 22px #ffffff55`, ...(yel ? { filter: `${f2 || ''} drop-shadow(0 0 18px ${ORG}aa)` } : {}) }}>
+              {d2}
+              {drip && a > 0.5 ? <Drip f={f} color={CY} /> : null}
+              {w.text.replace(/['"“”‘’]/g, '')}
+            </span>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
   );
 }
 
 // ---------- moldura: fundo, câmera, grão ----------
 function Backdrop({ frame }) {
+  const pulse = 0.85 + Math.sin(frame / 22) * 0.15;
   return (
-    <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 40%, ${DEEP} 0%, ${BG} 60%, #000 100%)`, overflow: 'hidden' }}>
-      {Array.from({ length: 30 }, (_, i) => {
-        const x = random(`px${i}`) * W, y0 = random(`py${i}`) * H, s2 = 0.2 + random(`ps${i}`) * 0.5;
-        return <div key={i} style={{ position: 'absolute', left: x + Math.sin(frame / 50 + i) * 20, top: (y0 - frame * s2 + H * 4) % H, width: 3, height: 3, borderRadius: 2, background: CY, opacity: 0.1 + random(`po${i}`) * 0.25 }} />;
-      })}
+    <AbsoluteFill style={{ background: BG, overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: W / 2 - 700, top: 160, width: 1400, height: 1400, borderRadius: '50%', background: `radial-gradient(circle, ${CY}55 0%, ${DEEP} 38%, transparent 68%)`, opacity: 0.55 * pulse }} />
     </AbsoluteFill>
   );
 }
@@ -692,7 +684,7 @@ export const FraseCena = ({ scenes, voice, music }) => {
             <Scene scene={sc} fps={fps} len={len} />
           </Sequence>
         </Camera>
-        {NOCAP.has(idx) ? null : <Caption scene={sc} frame={local} fps={fps} />}
+        {NOCAP.has(idx) ? null : <Kinetic scene={sc} frame={local} fps={fps} />}
       </div>
       {/* vinheta + grão de filme por cima de tudo */}
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, #000000bb 100%)', pointerEvents: 'none' }} />
