@@ -89,6 +89,8 @@ try {
     fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
     fs.rmSync(PUB, { recursive: true, force: true }); fs.mkdirSync(PUB, { recursive: true });
     const tj = path.join(tmp, 'tts.json');
+    // fish sem chave no job (teste manual): usa os secrets do repositório, nunca a chave escrita no test_job
+    if (job.tts?.provider === 'fish' && !job.tts.key && process.env.FISH_API_KEY) job.tts = { ...job.tts, key: process.env.FISH_API_KEY, voice: job.tts.voice || process.env.FISH_VOICE_ID };
     fs.writeFileSync(tj, JSON.stringify({ tts: job.tts, script: { scenes: [{ narration: speech, tail: 0.3 }] } }));
     execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' });
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), tj, tmp], { stdio: 'inherit' });

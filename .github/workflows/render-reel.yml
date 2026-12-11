@@ -62,6 +62,9 @@ jobs:
         if: inputs.job_url == ''
         env:
           TEST_JOB: ${{ inputs.test_job }}
+          # voz paga sem pôr chave no test_job (repo público): secrets do repositório
+          FISH_API_KEY: ${{ secrets.FISH_API_KEY }}
+          FISH_VOICE_ID: ${{ secrets.FISH_VOICE_ID }}
         run: |
           printf '%s' "$TEST_JOB" > /tmp/test-job.json
           node scripts/job.mjs --local /tmp/test-job.json
