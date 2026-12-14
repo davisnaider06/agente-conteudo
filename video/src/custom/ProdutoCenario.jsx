@@ -41,7 +41,7 @@ function Title({ f, fps, lines, top = 230, at = 0, color = INK }) {
     <div style={{ position: 'absolute', left: 70, right: 70, top }}>
       {lines.map((l, i) => {
         const a = sp(f, at + i * 4, fps, { damping: 15 });
-        return <div key={i} style={{ overflow: 'hidden' }}><div style={{ ...cond(150, i === lines.length - 1 ? color : INK), transform: `translateY(${(1 - a) * 110}%)` }}>{l}</div></div>;
+        return <div key={i} style={{ overflow: 'hidden', paddingTop: 6 }}><div style={{ ...cond(104, i === lines.length - 1 ? color : INK), transform: `translateY(${(1 - a) * 110}%)` }}>{l}</div></div>;
       })}
     </div>
   );
@@ -64,10 +64,12 @@ function Strike({ f, at, fps, t, y }) {
   const s = lin(f, at, at + 8);
   return (
     <div style={{ position: 'absolute', left: 90, top: y, opacity: a, transform: `translateX(${(1 - a) * -80}px)` }}>
-      <span style={{ position: 'relative', ...cond(120, s > 0.5 ? MUT : INK) }}>
-        {t}
-        <span style={{ position: 'absolute', left: -10, right: -10, top: '46%', height: 14, background: ORG, transform: `scaleX(${s})`, transformOrigin: 'left', boxShadow: glow(ORG, 10) }} />
-      </span>
+      {(t.length > 10 ? [t.slice(0, t.lastIndexOf(' ', 11)), t.slice(t.lastIndexOf(' ', 11) + 1)] : [t]).map((ln, k) => (
+        <div key={k}><span style={{ position: 'relative', whiteSpace: 'nowrap', ...cond(110, s > 0.5 ? MUT : INK) }}>
+          {ln}
+          <span style={{ position: 'absolute', left: -10, right: -10, top: '46%', height: 12, background: ORG, transform: `scaleX(${lin(f, at + k * 4, at + 8 + k * 4)})`, transformOrigin: 'left', boxShadow: glow(ORG, 10) }} />
+        </span></div>
+      ))}
     </div>
   );
 }
@@ -76,13 +78,13 @@ function S2(P) { // estudos da Insert, sem set...
   const ia = sp(f, cue(P, 'estudos', 0, 0.6) - 3, fps);
   return (
     <AbsoluteFill>
-      <div style={{ position: 'absolute', left: 90, top: 250, display: 'flex', gap: 18, opacity: ia }}>
-        {['st/car.jpg', 'st/perfume.jpg'].map((s, i) => <Img key={s} src={staticFile(s)} style={{ width: 300, height: 200, objectFit: 'cover', borderRadius: 10, transform: `rotate(${i ? 3 : -3}deg) translateY(${(1 - ia) * 60}px)`, boxShadow: '0 20px 40px #000' }} />)}
+      <div style={{ position: 'absolute', left: 70, right: 70, top: 200, display: 'flex', justifyContent: 'center', gap: 24, opacity: ia }}>
+        {['st/car.jpg', 'st/perfume.jpg'].map((s, i) => <Img key={s} src={staticFile(s)} style={{ width: 440, height: 300, objectFit: 'cover', borderRadius: 14, border: `4px solid ${i ? VIO : ORG}`, transform: `rotate(${i ? 2.5 : -2.5}deg) translateY(${(1 - ia) * 80 + Math.sin(f / 30 + i) * 6}px)`, boxShadow: `0 24px 50px #000, ${glow(i ? VIO : ORG, 12)}` }} />)}
       </div>
-      <div style={{ position: 'absolute', left: 90, top: 500, ...monoS(28, VIO, 6), opacity: ia }}>estudos Insert · feitos com IA</div>
-      <Strike f={f} fps={fps} at={cue(P, 'set', 0, 3)} t="set" y={640} />
-      <Strike f={f} fps={fps} at={cue(P, 'fechada', 0, 4)} t="estrada fechada" y={800} />
-      <Strike f={f} fps={fps} at={cue(P, 'perfeito', 0, 5.5)} t="pôr do sol perfeito" y={960} />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 545, textAlign: 'center', ...monoS(30, VIO, 6), opacity: ia }}>estudos Insert · feitos com IA</div>
+      <Strike f={f} fps={fps} at={cue(P, 'set', 0, 3)} t="set" y={670} />
+      <Strike f={f} fps={fps} at={cue(P, 'fechada', 0, 4)} t="estrada fechada" y={810} />
+      <Strike f={f} fps={fps} at={cue(P, 'perfeito', 0, 5.5)} t="pôr do sol perfeito" y={1060} />
     </AbsoluteFill>
   );
 }
@@ -95,16 +97,16 @@ function S3(P) { // a conta muda: cenário caro entra no projeto
   return (
     <AbsoluteFill>
       <Title f={f} fps={fps} lines={['muda', 'a conta']} color={ORG} />
-      <div style={{ position: 'absolute', left: 90, right: 90, top: 800, opacity: a }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 20 }}><span style={monoS(26)}>orçamento do projeto</span><span style={monoS(26, ORG)}>caro demais</span></div>
+      <div style={{ position: 'absolute', left: 90, right: 90, top: 900, opacity: a }}>
         <div style={{ position: 'relative', height: 60, borderRadius: 30, background: '#ffffff14' }}>
           <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '80%', borderRadius: 30, background: `linear-gradient(90deg, ${VIO}55, ${VIO})`, boxShadow: glow(VIO, 14) }} />
-          <div style={{ position: 'absolute', left: `${Math.min(m, 1.1) * 80}%`, top: -150, transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-            <Img src={staticFile('st/arena.jpg')} style={{ width: 200, height: 133, objectFit: 'cover', borderRadius: 10, border: `4px solid ${inside ? VIO : ORG}`, boxShadow: glow(inside ? VIO : ORG, 14) }} />
+          <div style={{ position: 'absolute', left: `${Math.min(m, 1.1) * 80}%`, top: -330, transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+            <Img src={staticFile('st/arena.jpg')} style={{ width: 360, height: 240, objectFit: 'cover', borderRadius: 12, border: `4px solid ${inside ? VIO : ORG}`, boxShadow: glow(inside ? VIO : ORG, 14) }} />
             <div style={{ width: 6, height: 40, background: inside ? VIO : ORG }} />
           </div>
         </div>
-        <div style={{ ...cond(84, inside ? VIO : MUT), marginTop: 50, textAlign: 'center', opacity: lin(f, ent, ent + 10) }}>cabe no projeto</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 20 }}><span style={monoS(26)}>orçamento do projeto</span><span style={monoS(26, ORG)}>caro demais</span></div>
+        <div style={{ ...cond(84, inside ? VIO : MUT), marginTop: 40, textAlign: 'center', opacity: lin(f, ent, ent + 10) }}>cabe no projeto</div>
       </div>
     </AbsoluteFill>
   );
@@ -189,7 +191,7 @@ function S7(P) { // mesma campanha, vários lugares
   const st = sp(f, sel - 2, fps, { damping: 10, mass: 0.5, stiffness: 200 });
   return (
     <AbsoluteFill>
-      <Title f={f} fps={fps} lines={['uma campanha,', 'vários lugares']} color={ORG} />
+      <Title f={f} fps={fps} lines={['1 campanha', 'vários lugares']} color={ORG} />
       {cards.map(([s, t, r], i) => {
         const a = sp(f, 4 + i * 6, fps, { damping: 14 });
         return (
@@ -216,7 +218,7 @@ function S8(P) { // CTA + logo
   const card = sp(f, 2, fps);
   return (
     <AbsoluteFill>
-      <Title f={f} fps={fps} lines={['onde ele', 'ainda não foi?']} color={ORG} />
+      <div style={{ opacity: 1 - out }}><Title f={f} fps={fps} lines={['onde ele', 'ainda não foi?']} color={ORG} /></div>
       <div style={{ position: 'absolute', left: 70, right: 70, top: 760, opacity: card * (1 - out), transform: `translateY(${(1 - card) * 100 - out * 60}px)` }}>
         <div style={{ ...monoS(26, MUT, 6), marginBottom: 20 }}>comentários</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 24, padding: '30px 34px', background: '#1A1028', borderRadius: 40, border: `3px solid ${VIO}`, boxShadow: glow(VIO, 16) }}>
