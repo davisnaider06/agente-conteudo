@@ -31,6 +31,16 @@ const staticClients = JSON.parse(fs.readFileSync('clients.json', 'utf8'));
 // clientes fixos (clients.json) + cadastrados pelo site (data/tenants.json)
 let clients = [];
 const reloadClients = () => { clients = [...staticClients, ...loadTenants()]; };
+// Chat que ainda não foi ligado a nenhuma marca (cliente abriu o bot direto, sem o botão do link de cadastro).
+// Antes recebia "passe o chat id para o administrador" e o admin não ficava sabendo de nada.
+const NOT_LINKED = '🔗 Este chat ainda não está ligado à sua conta. Abra o link de cadastro que você recebeu e toque em "Abrir no Telegram" (passo 2). Se preferir, já avisei o responsável e ele liga para você.';
+function notLinked(ctx) {
+  const u = ctx.from || {};
+  const who = [u.first_name, u.last_name].filter(Boolean).join(' ') + (u.username ? ` (@${u.username})` : '');
+  const txt = ctx.message?.text ? `: ${ctx.message.text.slice(0, 300)}` : '';
+  notifyAdmins(mainBot, `❓ Chat não ligado ${ctx.chat.id} ${who} escreveu no bot${txt}\nPara ligar: /ligar <id-do-cliente> ${ctx.chat.id}`, ctx.chat.id).catch(() => {});
+  return ctx.reply(NOT_LINKED);
+}
 reloadClients();
 
 
@@ -741,6 +751,7 @@ Volte ao link de cadastro para terminar os outros passos. Daqui pra frente os v�
       }
     }
     if (!isAdmin(ctx.chat.id) && clientFor(ctx.chat.id, only)) return ctx.reply(CLIENT_INFO);
+    if (!isAdmin(ctx.chat.id)) return notLinked(ctx);
     return ctx.reply(
     `Olá! Sou o agente de conteúdo.\nSeu chat id: ${ctx.chat.id}\n\n` +
     `/post [tema]: crio um carrossel (sem tema eu escolho)\n/reel [tema]: crio um reel (roteiro, vídeo e postagem)\n/desempenho: como estão os últimos posts\n` +
@@ -776,6 +787,17 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     ctx.reply(`Link de cadastro de ${t.name} (conectar Instagram e Telegram):\n${PUBLIC_URL}/convite/${t.invite}`);
   });
 
+  // liga um chat a uma marca na mão (quando o cliente abriu o bot sem o botão do link de cadastro)
+  bot.command('ligar', async (ctx) => {
+    if (!isAdmin(ctx.chat.id) || only) return;
+    const [id, chat] = ctx.match.trim().split(/\s+/);
+    const t = loadTenants().find((x) => x.id === id);
+    if (!t || !/^-?\d+$/.test(chat || '')) return ctx.reply('Use: /ligar <id-do-cliente> <chat id> (ids em /clientes)');
+    updateTenant(t.id, { telegram_chat_ids: [...new Set([...t.telegram_chat_ids, chat])] }); reloadClients();
+    await ctx.reply(`✅ Chat ${chat} ligado a ${t.name}.`);
+    return ctx.api.sendMessage(chat, `✅ Pronto, ${t.name}! Seu Telegram está conectado ao agente de conteúdo.\n\n${CLIENT_INFO}`).catch((e) => ctx.reply(`(não consegui avisar o cliente: ${e.message})`));
+  });
+
   bot.command('gastos', (ctx) => {
     if (!isAdmin(ctx.chat.id)) return;
     ctx.reply(`💰 ${summary()}`);
@@ -797,14 +819,14 @@ ${PUBLIC_URL}/convite/${t.invite}`);
 
   bot.command('post', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
-    if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    if (!c) return notLinked(ctx);
     if (!isAdmin(ctx.chat.id)) return ctx.reply(CLIENT_INFO);
     produce(bot, ctx.chat.id, c, { theme: ctx.match.trim() });
   });
 
   bot.command('reel', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
-    if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    if (!c) return notLinked(ctx);
     if (!isAdmin(ctx.chat.id)) return ctx.reply(CLIENT_INFO);
     // "/reel curto <tema>": versão de teste de 15 a 20s (história animada)
     const m = ctx.match.trim().match(/^(curto|teste)\b\s*(.*)$/i);
@@ -1221,7 +1243,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
   // ---------- texto livre: ajuste ou novo tema ----------
   bot.on('message:text', (ctx) => {
     const c = clientFor(ctx.chat.id, only);
-    if (!c) return ctx.reply('Seu chat ainda não está liberado. Envie /start e passe o chat id para o administrador.');
+    if (!c) return notLinked(ctx);
     const reel = state.reels[c.id];
     if (reel?.awaitingFeedback === ctx.chat.id) {
       delete reel.awaitingFeedback; save();
