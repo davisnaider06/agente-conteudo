@@ -1,8 +1,8 @@
-Uma frase: um homem sentado no chão de uma cova, com leões dormindo ao redor dele. Parece pouco, mas já é uma cena inteira esperando pra acontecer. | frase digitada na tela
+Uma frase: um homem sentado no chão de uma cova, com leões deitados ao redor dele. Parece pouco, mas já é uma cena inteira esperando pra acontecer. | frase digitada na tela
 Só falta decidir o que a frase não diz. Onde fica a câmera? De onde vem a luz? E quem a gente vê primeiro? | três perguntas saem da frase
 A câmera fica perto do chão, na altura dele, pra gente entrar na cova junto. | camada câmera
-A luz vem de uma janela lá no alto, fria, e bate só no rosto e nas mãos. | camada luz
-E o primeiro que a gente vê é o homem, calmo, de mãos juntas. Os leões ficam na sombra, e só aparecem depois. | camada ordem
+A luz vem de uma janela lá no alto, fria, e desenha o rosto dele no escuro. | camada luz
+E o primeiro que a gente vê é o homem, calmo, de mãos juntas. Os leões entram pelos cantos, quase fora do quadro. | camada ordem
 Cada resposta vira uma camada da imagem. Quando o quadro está certo, e você aprova, ele ganha movimento, som e respiração. A frase virou cena. | quadro montado vira clipe
 Isso é direção. A ferramenta pode ser IA, mas quem escolhe cada detalhe da cena ainda é gente, olhando quadro por quadro. | assinatura
 E você, que frase queria ver virar cena? Escreve aqui nos comentários, do jeito que ela veio na cabeça. | comentário + logo
