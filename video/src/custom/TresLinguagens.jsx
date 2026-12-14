@@ -138,7 +138,7 @@ function S3(P) { // hiper-realismo: zoom na asa, foco de lente
   return (
     <AbsoluteFill>
       <Card f={P.gf}>
-        <div style={{ position: 'absolute', inset: 0, filter: focus > 0.3 ? `blur(${focus}px)` : undefined }}><Art k="real" zoom={z} fx={0.72} fy={0.36} /></div>
+        <div style={{ position: 'absolute', inset: 0, filter: focus > 0.3 ? `blur(${focus}px)` : undefined }}><Art k="real" zoom={z} fx={0.5 + Math.min(0.22, (z - 1) * 0.4)} fy={0.36} /></div>
         {/* visor de câmera */}
         <div style={{ position: 'absolute', left: CW / 2 - 130, top: CH * 0.42 - 130, width: 260, height: 260, borderRadius: 130, border: '4px solid #ffffffcc', transform: `scale(${1 + ring * 0.5})`, opacity: 0.85 }} />
         <div style={{ position: 'absolute', left: 30, top: 30, ...monoS(24, '#fff', 3), textShadow: '0 2px 8px #000a' }}>● REC  50mm  f/1.4</div>
@@ -175,22 +175,19 @@ function S4(P) { // 2D: wipe + traço desenhando o voo
 function S5(P) { // 3D: embarca no avião
   const { f, fps } = P;
   const em = cue(P, 'embarca', 0, 1.5);
-  const z = 1 + lin(f, em - 4, em + 26, Easing.bezier(0.5, 0, 0.2, 1)) * 2.2;
+  const z = 1 + lin(f, em - 4, em + 26, Easing.bezier(0.5, 0, 0.2, 1)) * 0.35;
   const fly = lin(f, em + 14, em + 60, Easing.bezier(0.3, 0, 0.3, 1));
   const px = interpolate(fly, [0, 0.5, 1], [700, 300, 1300]), py = interpolate(fly, [0, 0.5, 1], [700, 420, -200]);
   return (
     <AbsoluteFill>
       <Card f={P.gf}>
-        <Wipe f={f} from="d2" to="d3" at={0} dur={16} zoom={z} fx={0.72} fy={0.36} />
-        {/* céu passando: nuvens com rastro depois do embarque */}
-        {fly > 0 ? Array.from({ length: 6 }, (_, k) => (
-          <div key={k} style={{ position: 'absolute', left: ((k * 230 - f * 18) % 1300 + 1300) % 1300 - 200, top: 120 + k * 170, width: 260, height: 70, borderRadius: 40, background: '#ffffffaa', filter: 'blur(6px)', opacity: fly }} />
-        )) : null}
+        <Wipe f={f} from="d2" to="d3" at={0} dur={16} zoom={z} fx={0.5 + Math.min(0.22, (z - 1) * 0.4)} fy={0.38} />
+        
       </Card>
       {fly > 0 && fly < 1 ? (
         <div style={{ position: 'absolute', left: px - 90, top: py - 90 }}>
           <svg width="900" height="300" style={{ position: 'absolute', left: -700, top: 40, opacity: 0.7 }}><path d={`M 790 50 Q 500 ${60 + fly * 40} 0 200`} stroke="#fff" strokeWidth="8" strokeDasharray="18 14" fill="none" /></svg>
-          <Plane s={180} rot={-20 + fly * 30} />
+          <Plane s={260} rot={-20 + fly * 30} />
         </div>
       ) : null}
       <StyleHead f={f} fps={fps} n="03" name="Animação 3D" />
@@ -206,7 +203,7 @@ function S6(P) { // o que você quer que sintam?
     <AbsoluteFill>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 180, textAlign: 'center', fontFamily: SERIF, fontStyle: 'italic', fontSize: 240, color: RED, lineHeight: 1, transform: `rotate(${Math.sin(f / 20) * 4}deg) scale(${sp(f, 0, fps)})` }}>?</div>
       {cards.map(([k, word, rot, side], i) => {
-        const a = sp(f, 6 + i * 5, fps, { damping: 13 });
+        const a = sp(f, 2 + i * 3, fps, { damping: 16, stiffness: 160 });
         const lab = sp(f, s - 2 + i * 6, fps);
         return (
           <div key={k} style={{ position: 'absolute', left: W / 2 - 155 + side * 330, top: 560 + (side ? 60 : 0), width: 310, height: 560, transform: `translateY(${(1 - a) * 900}px) rotate(${rot + Math.sin(f / 30 + i) * 2}deg)`,
