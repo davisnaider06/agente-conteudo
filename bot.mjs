@@ -272,8 +272,9 @@ async function sendReelVideo(client, reel, buf) {
   const kb = new InlineKeyboard();
   if (reel.slot && reel.slot > Date.now()) kb.text(`✅ Postar ${fmtSlot(reel.slot)}`, `rsch:${client.id}`).row().text('📤 Postar agora', `rpub:${client.id}`).row();
   else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
-  kb.text('✏️ Ajustar roteiro', `radj:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`);
-  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
+  if (!reel.manual) kb.text('✏️ Ajustar roteiro', `radj:${client.id}`);
+  kb.text('🗑️ Descartar', `rdel:${client.id}`);
+  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, ...(reel.manual ? {} : { width: 720, height: 1280 }) });
   await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
   if (!isAdmin(reel.chatId)) await notifyAdmins(bot, `🎬 Vídeo do reel de ${client.name} pronto, aguardando o cliente autorizar a postagem.`, reel.chatId);
 }
@@ -736,6 +737,42 @@ function setupBot(bot, only) {
     if (!hasEntity && isCmd(t.trimStart())) return bot.handleUpdate({ update_id: ctx.update.update_id, message: asCmd(t.trimStart()) });
     return next();
   });
+  // Vídeo feito na mão: o admin manda o MP4 com a legenda "/entregar [id-do-cliente]" + texto do post.
+  // O bot repassa ao chat do cliente com Postar/Descartar; aprovado, posta no Instagram da marca.
+  bot.on(['message:video', 'message:document'], async (ctx, next) => {
+    const cap = ctx.message.caption || '';
+    const m = cap.match(/^\s*\/entregar(?:@\w+)?[ \t]*([a-z0-9-]*)[ \t]*(?:\n([\s\S]*))?$/i);
+    if (!m || !isAdmin(ctx.chat.id)) return next();
+    const c = m[1] ? clientById(m[1]) : clientFor(ctx.chat.id, only);
+    if (!c) return ctx.reply('Cliente não encontrado. Use /entregar <id> (ids em /clientes).');
+    const file = ctx.message.video || (ctx.message.document?.mime_type?.startsWith('video/') ? ctx.message.document : null);
+    if (!file) return ctx.reply('Mande o vídeo (MP4) com /entregar na legenda.');
+    if (file.file_size > 20e6) return ctx.reply('Esse vídeo passa de 20 MB (limite do Telegram para bots baixarem). Mande a versão comprimida.');
+    const caption = (m[2] || '').trim();
+    if (!caption) return ctx.reply('Falta a legenda do post: escreva na linha de baixo do /entregar.');
+    const cur = state.reels[c.id];
+    if (cur && ['ready', 'scheduled', 'publishing', 'rendering'].includes(cur.status)) return ctx.reply(`${c.name} já tem um vídeo esperando ("${cur.title || 'sem título'}", ${cur.status}). Espere o cliente postar ou descartar.`);
+    const chatId = (c.telegram_chat_ids || [])[0];
+    if (!chatId) return ctx.reply(`${c.name} ainda não ligou o Telegram. Mande o link de /convite ${c.id} ou use /ligar.`);
+    try {
+      const f = await ctx.api.getFile(file.file_id);
+      const r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
+      if (!r.ok) throw new Error(`download ${r.status}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      const id = crypto.randomUUID().slice(0, 8);
+      const title = caption.split('\n')[0].slice(0, 80);
+      if (cur?.videoUrl) deleteFiles(`${c.id}/${cur.id}/`).catch(() => {});
+      const videoUrl = await uploadBuffer(buf, `${c.id}/${id}/reel.mp4`, 'video/mp4');
+      state.reels[c.id] = { id, title, captionFull: caption, videoUrl, chatId, only: ownBotOf(c), status: 'ready', manual: true, slot: null };
+      save();
+      await sendReelVideo(c, state.reels[c.id], buf);
+      return ctx.reply(`✅ Entregue para ${c.name}. Te aviso quando aprovar ou descartar.`);
+    } catch (e) {
+      console.error('entregar', e);
+      return ctx.reply(`❌ Não consegui entregar: ${e.message.slice(0, 200)}`);
+    }
+  });
+
   // ---------- comandos ----------
   bot.command('start', async (ctx) => {
     const code = ctx.match.trim();
@@ -1219,6 +1256,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       if (reel.slot) state.doneSlots[c.id] = Math.max(state.doneSlots[c.id] ?? 0, reel.slot);
       delete state.reels[c.id]; save();
       deleteFiles(`${c.id}/${reel.id}/`).catch(() => {});
+      if (reel.manual && !isAdmin(chatId)) notifyAdmins(bot, `🗑️ ${c.name} descartou o vídeo "${reel.title}".`, chatId).catch(() => {});
       return ctx.reply(reel.slot ? `🗑️ Reel descartado. O horário de ${fmtSlot(reel.slot)} fica sem post.` : '🗑️ Reel descartado.');
     }
     if (action === 'rok') {
