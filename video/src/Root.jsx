@@ -9,6 +9,8 @@ import { FraseCena } from './custom/FraseCena.jsx';
 import { InsertAd, INSERT_AD_SECONDS } from './custom/InsertAd.jsx';
 import { InsertPlay, InsertPlayV, INSERT_PLAY_SECONDS } from './custom/InsertPlay.jsx';
 import { Virality } from './custom/Virality.jsx';
+import { DoisSegundos } from './custom/DoisSegundos.jsx';
+import { TresLinguagens } from './custom/TresLinguagens.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -27,6 +29,8 @@ export const Root = () => (
   <Composition id="InsertHud" component={InsertHud} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="FraseCena" component={FraseCena} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="Virality" component={Virality} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
+  <Composition id="DoisSegundos" component={DoisSegundos} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
+  <Composition id="TresLinguagens" component={TresLinguagens} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="InsertAd" component={InsertAd} fps={FPS} width={1080} height={1920} durationInFrames={Math.round(INSERT_AD_SECONDS * FPS)} defaultProps={{ feed: [], music: null }} />
   <Composition id="InsertPlay" component={InsertPlay} fps={FPS} width={1920} height={1080} durationInFrames={Math.round(INSERT_PLAY_SECONDS * FPS)} defaultProps={{ music: null }} />
   <Composition id="InsertPlayV" component={InsertPlayV} fps={FPS} width={1080} height={1920} durationInFrames={Math.round(INSERT_PLAY_SECONDS * FPS)} defaultProps={{ music: null }} />
