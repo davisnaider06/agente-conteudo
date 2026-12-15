@@ -17,3 +17,10 @@ Imagens/vídeos são REAIS da Insert, tirados do repo site-filmmaker (não vão 
     python scripts/custom_prep.py custom/dois-segundos/roteiro.txt scene-0.mp3 words-all.json pub/
     (props.json: total = fim da fala + 2.6s para o logo)
     CONCURRENCY=4 node scripts/custom_render.mjs DoisSegundos pub/ saida.mp4
+
+## Versão estilo Estela (15/12) — pedido do cliente
+Composição `src/custom/estela/DoisSegundosEstela.jsx` (id `DoisSegundosEstela`), kit reutilizável `src/custom/estela/kit.jsx`.
+Mesmo roteiro e voz Fish. Preparo igual ao de cima (custom_prep.py + clips/ do showreel + logo.png de custom/insert-ad),
+depois props.json total = fim da fala + 2,8s (cartão do logo a partir de 58,9s; ajustar LOGO_AT se a voz mudar).
+Fontes locais: Plus Jakarta Sans + JetBrains Mono (google/fonts no GitHub) em ~/.fonts.
+    CONCURRENCY=4 node scripts/custom_render.mjs DoisSegundosEstela pub/ saida.mp4   (~3,5 min)

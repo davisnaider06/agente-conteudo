@@ -10,6 +10,7 @@ import { InsertAd, INSERT_AD_SECONDS } from './custom/InsertAd.jsx';
 import { InsertPlay, InsertPlayV, INSERT_PLAY_SECONDS } from './custom/InsertPlay.jsx';
 import { Virality } from './custom/Virality.jsx';
 import { DoisSegundos } from './custom/DoisSegundos.jsx';
+import { DoisSegundosEstela } from './custom/estela/DoisSegundosEstela.jsx';
 import { TresLinguagens } from './custom/TresLinguagens.jsx';
 import { FrameMaster } from './custom/FrameMaster.jsx';
 import { CaraDeIA } from './custom/CaraDeIA.jsx';
@@ -36,6 +37,7 @@ export const Root = () => (
   <Composition id="FraseCena" component={FraseCena} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="Virality" component={Virality} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="DoisSegundos" component={DoisSegundos} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
+  <Composition id="DoisSegundosEstela" component={DoisSegundosEstela} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="TresLinguagens" component={TresLinguagens} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="FrameMaster" component={FrameMaster} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="CaraDeIA" component={CaraDeIA} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
