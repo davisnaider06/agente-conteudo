@@ -272,7 +272,7 @@ async function sendReelVideo(client, reel, buf) {
   const kb = new InlineKeyboard();
   if (reel.slot && reel.slot > Date.now()) kb.text(`✅ Postar ${fmtSlot(reel.slot)}`, `rsch:${client.id}`).row().text('📤 Postar agora', `rpub:${client.id}`).row();
   else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
-  if (!reel.manual) kb.text('✏️ Ajustar roteiro', `radj:${client.id}`);
+  kb.text(reel.manual ? '✏️ Pedir ajuste' : '✏️ Ajustar roteiro', `radj:${client.id}`);
   kb.text('🗑️ Descartar', `rdel:${client.id}`);
   await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, ...(reel.manual ? {} : { width: 720, height: 1280 }) });
   await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
@@ -1249,6 +1249,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     if (action === 'radj') {
       if (['rendering', 'publishing'].includes(reel.status) && !stale(reel)) return ctx.reply('⏳ Espere o vídeo atual terminar para pedir ajuste.');
       reel.awaitingFeedback = chatId; save();
+      if (reel.manual) return ctx.reply('✏️ Escreva aqui o que você quer melhorar nesse vídeo (pode ser mais de uma coisa) e envie.');
       return ctx.reply('Me diga o que mudar no roteiro (ex.: "gancho mais direto", "tira a cena 4", "fala de preço").');
     }
     if (action === 'rdel') {
@@ -1273,6 +1274,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     }
     if (action === 'rpub') {
       if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando.');
+      if (reel.status === 'adjusting') return ctx.reply('Esse vídeo está em ajuste. A nova versão chega aqui para você aprovar.');
       if (!['ready', 'scheduled'].includes(reel.status)) return ctx.reply('O vídeo ainda não está pronto.');
       publishReelFor(bot, chatId, c);
     }
@@ -1283,6 +1285,12 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     const c = clientFor(ctx.chat.id, only);
     if (!c) return notLinked(ctx);
     const reel = state.reels[c.id];
+    if (reel?.awaitingFeedback === ctx.chat.id && reel.manual) {
+      // vídeo feito na mão: o bot não refaz nada, só repassa o pedido ao admin, que entrega a nova versão com /entregar
+      delete reel.awaitingFeedback; reel.status = 'adjusting'; save();
+      notifyAdmins(bot, `✏️ ${c.name} pediu ajuste no vídeo "${reel.title}":\n\n${ctx.message.text.slice(0, 3500)}\n\nVídeo: ${reel.videoUrl}\nMande a nova versão com /entregar ${c.id} (substitui esta).`, ctx.chat.id).catch(() => {});
+      return ctx.reply('✅ Recebido! Já passei para a equipe. A nova versão chega aqui para você aprovar.');
+    }
     if (reel?.awaitingFeedback === ctx.chat.id) {
       delete reel.awaitingFeedback; save();
       return produceReel(bot, ctx.chat.id, c, { previous: reel, feedback: ctx.message.text }, only);
