@@ -69,6 +69,43 @@ export async function recentPerformance({ igUserId, token, limit = 12 }) {
   return rows.join('\n');
 }
 
+/** Relatório para o cliente ler no Telegram (/desempenho): português, resumo no topo, um bloco por post.
+ *  recentPerformance continua igual porque é o texto que vai para o Claude (pesquisa e roteiros). */
+export async function performanceReport({ igUserId, token, name, limit = 8 }) {
+  const { data } = await call('GET', `${igUserId}/media`, {
+    fields: 'caption,media_type,timestamp,like_count,comments_count,permalink', limit: String(limit), access_token: token,
+  });
+  if (!data.length) return `📊 ${name}: ainda não tem posts para medir.`;
+  const n = (v) => Number(v || 0).toLocaleString('pt-BR');
+  const posts = [];
+  for (const m of data) {
+    const ins = {};
+    try {
+      const r = await call('GET', `${m.id}/insights`, { metric: 'reach,saved,shares', access_token: token });
+      for (const d of r.data) ins[d.name] = d.values?.[0]?.value ?? d.total_value?.value ?? 0;
+    } catch { /* alguns tipos de mídia não têm métricas */ }
+    posts.push({ ...m, reach: ins.reach ?? null, saved: ins.saved ?? 0, shares: ins.shares ?? 0 });
+  }
+  const sum = (k) => posts.reduce((a, p) => a + (p[k] || 0), 0);
+  const best = [...posts].sort((a, b) => (b.reach ?? b.like_count ?? 0) - (a.reach ?? a.like_count ?? 0))[0];
+  const icon = { VIDEO: '🎬', REELS: '🎬', CAROUSEL_ALBUM: '🖼️', IMAGE: '📷' };
+  const title = (p) => `"${(p.caption || 'sem legenda').split('\n')[0].slice(0, 60)}${(p.caption || '').length > 60 ? '…' : ''}"`;
+  const date = (p) => p.timestamp.slice(8, 10) + '/' + p.timestamp.slice(5, 7);
+  const lines = [
+    `📊 Desempenho de ${name}: últimos ${posts.length} posts`,
+    '',
+    `Somando tudo: 👀 ${n(sum('reach'))} pessoas alcançadas · ❤️ ${n(sum('like_count'))} curtidas · 💬 ${n(sum('comments_count'))} comentários · 🔖 ${n(sum('saved'))} salvamentos · ↗️ ${n(sum('shares'))} compartilhamentos`,
+    '',
+    `🏆 Melhor post: ${title(best)} (${date(best)}), ${best.reach != null ? `${n(best.reach)} pessoas alcançadas` : `${n(best.like_count)} curtidas`}`,
+    '',
+    posts.map((p) => `${icon[p.media_type] || '📌'} ${date(p)} · ${title(p)}\n` +
+      `${p.reach != null ? `👀 ${n(p.reach)} pessoas · ` : ''}❤️ ${n(p.like_count)} · 💬 ${n(p.comments_count)} · 🔖 ${n(p.saved)} · ↗️ ${n(p.shares)}`).join('\n\n'),
+    '',
+    '👀 alcance = pessoas diferentes que viram · 🔖 salvamentos · ↗️ compartilhamentos',
+  ];
+  return lines.join('\n');
+}
+
 /** Posts com mais engajamento de uma conta PROFISSIONAL de terceiros (business_discovery).
  *  Só funciona com token do Login do Facebook (graph.facebook.com); contas pessoais não aparecem. */
 export async function competitorTopPosts({ igUserId, token }, username, top = 6) {

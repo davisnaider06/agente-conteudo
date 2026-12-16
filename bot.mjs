@@ -9,7 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
-import { publishCarousel, publishReel, accountStats, recentPerformance } from './instagram.mjs';
+import { publishCarousel, publishReel, accountStats, recentPerformance, performanceReport } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
@@ -1195,7 +1195,7 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     if (!c) return;
     const ig = igOf(c);
     if (!ig.igUserId || !ig.token) return ctx.reply('Instagram dessa marca ainda não conectado.');
-    try { ctx.reply(`Últimos posts de ${c.name}:\n${await recentPerformance(ig)}`); }
+    try { await ctx.reply(await performanceReport({ ...ig, name: c.name }), { link_preview_options: { is_disabled: true } }); }
     catch (e) { ctx.reply(`Não consegui ler o Instagram: ${e.message}`); }
   });
 
