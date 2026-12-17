@@ -758,7 +758,8 @@ function setupBot(bot, only) {
     const caption = (m[2] || '').trim();
     if (!caption) return ctx.reply('Falta a legenda do post: escreva na linha de baixo do /entregar.');
     const cur = state.reels[c.id];
-    if (cur && ['ready', 'scheduled', 'publishing', 'rendering'].includes(cur.status)) return ctx.reply(`${c.name} já tem um vídeo esperando ("${cur.title || 'sem título'}", ${cur.status}). Espere o cliente postar ou descartar.`);
+    // vídeo manual pendente (inclusive um que ficou 'ready' sem chegar ao cliente) é substituído pela nova entrega
+    if (cur && (cur.manual ? cur.status === 'publishing' : ['ready', 'scheduled', 'publishing', 'rendering'].includes(cur.status))) return ctx.reply(`${c.name} já tem um vídeo esperando ("${cur.title || 'sem título'}", ${cur.status}). Espere o cliente postar ou descartar.`);
     const chatId = (c.telegram_chat_ids || [])[0];
     if (!chatId) return ctx.reply(`${c.name} ainda não ligou o Telegram. Mande o link de /convite ${c.id} ou use /ligar.`);
     try {
