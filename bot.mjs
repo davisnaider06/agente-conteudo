@@ -763,8 +763,14 @@ function setupBot(bot, only) {
     if (!chatId) return ctx.reply(`${c.name} ainda não ligou o Telegram. Mande o link de /convite ${c.id} ou use /ligar.`);
     try {
       const f = await ctx.api.getFile(file.file_id);
-      const r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
-      if (!r.ok) throw new Error(`download ${r.status}`);
+      // logo depois de o servidor acordar a rede às vezes falha na 1ª conexão (ETIMEDOUT): tenta até 3 vezes
+      let r;
+      for (let i = 0; i < 3; i++) {
+        try { r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`, { signal: AbortSignal.timeout(60e3) }); if (r.ok) break; }
+        catch (e) { if (i === 2) throw e; }
+        await new Promise((ok) => setTimeout(ok, 3000));
+      }
+      if (!r?.ok) throw new Error(`download ${r?.status}`);
       const buf = Buffer.from(await r.arrayBuffer());
       const id = crypto.randomUUID().slice(0, 8);
       const title = caption.split('\n')[0].slice(0, 80);
