@@ -722,6 +722,13 @@ async function handleReelJob(req, res) {
 const reelSheets = new Map(); // reel.id -> JPEG base64 (memória; se o servidor reiniciar no meio, só pula a revisão)
 
 function setupBot(bot, only) {
+  // Servidor acordando (plano grátis do Render) demora mais que o prazo do Telegram para responder o toque no botão.
+  // A resposta ao toque falhava ("query is too old"), a exceção parava o handler e o botão parecia não fazer nada.
+  // Agora a falha dessa confirmação visual é ignorada e a ação do botão segue normalmente.
+  bot.use((ctx, next) => {
+    if (ctx.callbackQuery) { const ans = ctx.answerCallbackQuery.bind(ctx); ctx.answerCallbackQuery = (...a) => ans(...a).catch(() => {}); }
+    return next();
+  });
   // Comando colado sem a marcação de comando do Telegram (ex.: copiado de um bloco de código) ou vários comandos
   // numa mensagem só: antes caía no texto livre e virava carrossel. Agora cada linha "/..." roda como comando.
   bot.on('message:text', async (ctx, next) => {
