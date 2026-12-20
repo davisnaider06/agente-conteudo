@@ -721,6 +721,53 @@ async function handleReelJob(req, res) {
 }
 const reelSheets = new Map(); // reel.id -> JPEG base64 (memória; se o servidor reiniciar no meio, só pula a revisão)
 
+// ---------- entrega de vídeo feito na mão (/entregar) ----------
+// Link de compartilhamento -> link de download direto
+function directVideoUrl(u) {
+  const drive = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([\w-]+)/);
+  if (drive) return `https://drive.usercontent.google.com/download?id=${drive[1]}&export=download&confirm=t`;
+  if (/dropbox\.com/.test(u)) { const v = u.replace(/([?&])dl=0/, '$1dl=1'); return /[?&]dl=1/.test(v) ? v : v + (v.includes('?') ? '&dl=1' : '?dl=1'); }
+  return u;
+}
+async function downloadVideoLink(url) {
+  let r;
+  for (let i = 0; i < 3; i++) {
+    try { r = await fetch(directVideoUrl(url), { redirect: 'follow', signal: AbortSignal.timeout(180e3) }); if (r.ok) break; }
+    catch (e) { if (i === 2) throw e; }
+    await new Promise((ok) => setTimeout(ok, 3000));
+  }
+  if (!r?.ok) throw new Error(`o link respondeu ${r?.status}`);
+  const len = Number(r.headers.get('content-length') || 0);
+  if (len > 200e6) throw new Error('arquivo passa de 200 MB');
+  const buf = Buffer.from(await r.arrayBuffer());
+  // MP4 começa com a caixa "ftyp" nos bytes 4-8; se não, o link entregou uma página (ex.: Drive sem acesso público)
+  if (buf.subarray(4, 8).toString() !== 'ftyp') throw new Error('o link não devolveu um MP4. No Drive, deixe "Qualquer pessoa com o link" e mande o link do arquivo.');
+  return buf;
+}
+// Bot só envia arquivo até 50 MB pelo Telegram: acima disso o cliente recebe uma prévia comprimida;
+// o Instagram continua recebendo o arquivo original (videoUrl).
+function telegramPreview(buf) {
+  if (buf.length <= 48e6) return buf;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prev-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'in.mp4'), buf);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', path.join(dir, 'in.mp4'), '-vf', 'scale=720:-2', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', path.join(dir, 'out.mp4')], { timeout: 600e3 });
+    return fs.readFileSync(path.join(dir, 'out.mp4'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+async function deliverManual(ctx, c, buf, caption, cur, chatId) {
+  const id = crypto.randomUUID().slice(0, 8);
+  const title = caption.split('\n')[0].slice(0, 80);
+  if (cur?.videoUrl) deleteFiles(`${c.id}/${cur.id}/`).catch(() => {});
+  const videoUrl = await uploadBuffer(buf, `${c.id}/${id}/reel.mp4`, 'video/mp4');
+  state.reels[c.id] = { id, title, captionFull: caption, videoUrl, chatId, only: ownBotOf(c), status: 'ready', manual: true, slot: null };
+  save();
+  const big = buf.length > 48e6;
+  if (big) await ctx.reply(`🗜️ Vídeo com ${Math.round(buf.length / 1e6)} MB: o cliente recebe uma prévia comprimida no Telegram; o Instagram recebe o original.`);
+  await sendReelVideo(c, state.reels[c.id], telegramPreview(buf));
+  return ctx.reply(`✅ Entregue para ${c.name} (${Math.round(buf.length / 1e6)} MB${big ? ', prévia comprimida no Telegram' : ''}). Te aviso quando aprovar ou descartar.`);
+}
+
 function setupBot(bot, only) {
   // Servidor acordando (plano grátis do Render) demora mais que o prazo do Telegram para responder o toque no botão.
   // A resposta ao toque falhava ("query is too old"), a exceção parava o handler e o botão parecia não fazer nada.
@@ -772,18 +819,33 @@ function setupBot(bot, only) {
         await new Promise((ok) => setTimeout(ok, 3000));
       }
       if (!r?.ok) throw new Error(`download ${r?.status}`);
-      const buf = Buffer.from(await r.arrayBuffer());
-      const id = crypto.randomUUID().slice(0, 8);
-      const title = caption.split('\n')[0].slice(0, 80);
-      if (cur?.videoUrl) deleteFiles(`${c.id}/${cur.id}/`).catch(() => {});
-      const videoUrl = await uploadBuffer(buf, `${c.id}/${id}/reel.mp4`, 'video/mp4');
-      state.reels[c.id] = { id, title, captionFull: caption, videoUrl, chatId, only: ownBotOf(c), status: 'ready', manual: true, slot: null };
-      save();
-      await sendReelVideo(c, state.reels[c.id], buf);
-      return ctx.reply(`✅ Entregue para ${c.name}. Te aviso quando aprovar ou descartar.`);
+      return deliverManual(ctx, c, Buffer.from(await r.arrayBuffer()), caption, cur, chatId);
     } catch (e) {
       console.error('entregar', e);
       return ctx.reply(`❌ Não consegui entregar: ${e.message.slice(0, 200)}`);
+    }
+  });
+  // Mesma entrega, mas por LINK do arquivo em qualidade cheia (o Telegram só deixa o bot baixar anexo até 20 MB):
+  // "/entregar insert-media https://link-do-mp4" e a legenda nas linhas de baixo. Aceita Google Drive, Dropbox e link direto.
+  bot.command('entregar', async (ctx) => {
+    if (!isAdmin(ctx.chat.id)) return;
+    const [first, ...rest] = ctx.match.split('\n');
+    const [id, url] = first.trim().split(/\s+/);
+    const c = clientById(id || '');
+    if (!c || !/^https?:\/\//.test(url || '')) return ctx.reply('Use:\n/entregar <id-do-cliente> <link do MP4>\nLegenda do post nas linhas de baixo.\n\nOu mande o vídeo (até 20 MB) com /entregar <id> na legenda.');
+    const caption = rest.join('\n').trim();
+    if (!caption) return ctx.reply('Falta a legenda do post: escreva na linha de baixo do /entregar.');
+    const cur = state.reels[c.id];
+    if (cur && (cur.manual ? cur.status === 'publishing' : ['ready', 'scheduled', 'publishing', 'rendering'].includes(cur.status))) return ctx.reply(`${c.name} já tem um vídeo esperando ("${cur.title || 'sem título'}", ${cur.status}). Espere o cliente postar ou descartar.`);
+    const chatId = (c.telegram_chat_ids || [])[0];
+    if (!chatId) return ctx.reply(`${c.name} ainda não ligou o Telegram. Mande o link de /convite ${c.id} ou use /ligar.`);
+    await ctx.reply('⬇️ Baixando o vídeo do link...');
+    try {
+      const buf = await downloadVideoLink(url);
+      return deliverManual(ctx, c, buf, caption, cur, chatId);
+    } catch (e) {
+      console.error('entregar link', e);
+      return ctx.reply(`❌ Não consegui entregar: ${e.message.slice(0, 300)}`);
     }
   });
 
