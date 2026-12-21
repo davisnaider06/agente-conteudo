@@ -141,7 +141,7 @@ function S3({ t, A }) {
         <Mascot size={420} blink={blinkAt(t, 1.0) + blinkAt(t, 3.1)} look={it(t, 0.6, 0.9, 0, -10) + it(t, 1.2, 1.4, 0, 14)} style={{ transform: `scale(${pop}) rotate(${wob}deg)` }} />
       </Center>
       <Center style={{ paddingTop: 680 }}>
-        <Blur t={t} at={2.3} size={50} w={600}>Seu atendente no WhatsApp.</Blur>
+        <Blur t={t} at={2.3} size={50} w={600}>Sua atendente no WhatsApp.</Blur>
       </Center>
     </AbsoluteFill>
   );
@@ -229,23 +229,23 @@ function S5({ t, A }) {
 function S6({ t, A }) {
   const p = it(t, 0.2, 1.6, 0, 1, eIO);
   const val = Math.round(p * 1240);
-  const R = 230, C2 = 2 * Math.PI * R;
+  const R = 340, C2 = 2 * Math.PI * R;
   const flip = t > 2.2;
   return (
     <AbsoluteFill style={{ background: PAPER }}>
       <Center>
-        <svg width="600" height="600" style={{ position: 'absolute', transform: `rotate(${-90 + t * 8}deg)` }}>
-          <circle cx="300" cy="300" r={R} fill="none" stroke={INK} strokeWidth={flip ? 4 : 14} strokeDasharray={`${C2} ${C2}`} strokeDashoffset={flip ? 0 : C2 * (0.02 + 0.98 * p) * -1 + C2} opacity={flip ? it(t, 2.2, 2.5, 0, 1) : 1} />
-          {!flip && <circle cx="300" cy="300" r={R} fill="none" stroke={A} strokeWidth="14" strokeDasharray={`${C2 * p * 0.62} ${C2}`} strokeLinecap="round" />}
+        <svg width="800" height="800" style={{ position: 'absolute', transform: `rotate(${-90 + t * 8}deg)` }}>
+          <circle cx="400" cy="400" r={R} fill="none" stroke={INK} strokeWidth={flip ? 4 : 14} strokeDasharray={`${C2} ${C2}`} strokeDashoffset={flip ? 0 : C2 * (0.02 + 0.98 * p) * -1 + C2} opacity={flip ? it(t, 2.2, 2.5, 0, 1) : 1} />
+          {!flip && <circle cx="400" cy="400" r={R} fill="none" stroke={A} strokeWidth="14" strokeDasharray={`${C2 * p * 0.62} ${C2}`} strokeLinecap="round" />}
         </svg>
         {!flip ? (
           <div style={{ textAlign: 'center' }}>
             <Txt size={30} color={MUT} style={{ opacity: it(t, 0.2, 0.5, 0, 1) }}>orçamento enviado</Txt>
-            <Txt size={96} color={INK} w={700} style={{ marginTop: 6 }}>R$ {val.toLocaleString('pt-BR')}</Txt>
+            <Txt size={80} color={INK} w={700} style={{ marginTop: 6 }}>R$ {val.toLocaleString('pt-BR')}</Txt>
             <Blur t={t} at={1.4} size={30} color={A} w={600} style={{ marginTop: 8 }}>fechado ✓</Blur>
           </div>
         ) : (
-          <Blur t={t} at={2.35} size={50} color={INK} w={600}>Cliente no vácuo?</Blur>
+          <Blur t={t} at={2.35} size={46} color={INK} w={600}>Cliente no vácuo?</Blur>
         )}
       </Center>
     </AbsoluteFill>
@@ -379,32 +379,35 @@ function S10({ t, A }) {
 
 // ------------------------------------------------------------ 11. nome gigante (39-44)
 function S11({ t, A, name, tagline, cta }) {
-  const N = name.toUpperCase();
-  const letters = N.split('');
+  // Nome em Inter Display (mesma família do resto do filme), peso 800, tracking apertado, sentence case.
+  const letters = name.split('');
   const flash = it(t, 0, 0.12, 1, 0);
   const peek = it(t, 1.4, 1.9, 0, 1, eBack);
+  const NAMEF = 'Inter Display', FS = 380;
+  const word = (refl) => letters.map((ch, i) => {
+    const a = it(t, 0.05 + i * 0.07, 0.5 + i * 0.07, 0, 1, eOut);
+    return <span key={i} style={{ fontFamily: NAMEF, fontWeight: 800, fontSize: FS, lineHeight: 1, letterSpacing: -FS * 0.045, color: '#FFFFFF', display: 'inline-block', opacity: a,
+      filter: refl ? 'none' : `blur(${(1 - a) * 18}px)`, transform: `translateY(${(1 - a) * 60}px)`, textShadow: refl ? 'none' : `0 0 50px ${A}cc, 0 0 140px ${A}88` }}>{ch}</span>;
+  });
   return (
-    <AbsoluteFill style={{ background: '#070304' }}>
-      <AbsoluteFill style={{ background: `radial-gradient(70% 70% at 50% 30%, ${shade(A, 0.15)} 0%, ${shade(A, -0.45)} 45%, #070304 85%)`, opacity: 0.95 }} />
-      {/* raios de luz atrás do nome */}
-      <AbsoluteFill style={{ background: `repeating-conic-gradient(from ${t * 6}deg at 50% 20%, #ffffff10 0deg 4deg, transparent 4deg 13deg)`, opacity: 0.6 }} />
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 150, display: 'flex', justifyContent: 'center' }}>
-        {letters.map((ch, i) => {
-          const a = it(t, 0.05 + i * 0.09, 0.4 + i * 0.09, 0, 1, eOut);
-          return <span key={i} style={{ fontFamily: BIG, fontSize: 430, lineHeight: 1, color: '#FFF4EC', display: 'inline-block', opacity: a, transform: `translateY(${(1 - a) * 120}px) scaleY(${1 + (1 - a) * 0.3})`,
-            textShadow: `0 0 60px ${A}, 0 0 140px ${A}aa` }}>{ch}</span>;
-        })}
+    <AbsoluteFill style={{ background: '#050806' }}>
+      <AbsoluteFill style={{ background: `radial-gradient(70% 70% at 50% 30%, ${shade(A, 0.1)} 0%, ${shade(A, -0.5)} 45%, #050806 85%)`, opacity: 0.9 }} />
+      <AbsoluteFill style={{ background: `repeating-conic-gradient(from ${t * 6}deg at 50% 20%, #ffffff0d 0deg 4deg, transparent 4deg 13deg)`, opacity: 0.6 }} />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 180, display: 'flex', justifyContent: 'center' }}>
+        <div style={{ position: 'relative', display: 'flex', paddingRight: FS * 0.05 }}>
+          {word(false)}
+          {/* mascote espiando atrás da última letra */}
+          <div style={{ position: 'absolute', right: -150, top: 30 - peek * 90, opacity: peek > 0.02 ? 1 : 0 }}>
+            <Mascot size={170} body="#0B140E" eye="#FFFFFF" blink={blinkAt(t, 2.8)} happy={t > 3.6 ? 1 : 0} />
+          </div>
+        </div>
       </div>
       {/* reflexo */}
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 150 + 430 * 0.98, display: 'flex', justifyContent: 'center', transform: 'scaleY(-0.55)', transformOrigin: 'top', opacity: 0.22, filter: 'blur(3px)',
-        maskImage: 'linear-gradient(to bottom, transparent, #000)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 100%)' }}>
-        {letters.map((ch, i) => <span key={i} style={{ fontFamily: BIG, fontSize: 430, lineHeight: 1, color: '#FFF4EC', opacity: it(t, 0.05 + i * 0.09, 0.4 + i * 0.09, 0, 1) }}>{ch}</span>)}
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 180 + FS * 0.96, display: 'flex', justifyContent: 'center', transform: 'scaleY(-0.5)', transformOrigin: 'top', opacity: 0.18, filter: 'blur(4px)',
+        WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000 100%)' }}>
+        <div style={{ display: 'flex', paddingRight: FS * 0.05 }}>{word(true)}</div>
       </div>
-      {/* mascote espiando atrás da última letra */}
-      <div style={{ position: 'absolute', left: 960 + letters.length * 103 - 30, top: 230 - peek * 140, opacity: peek > 0.02 ? 1 : 0 }}>
-        <Mascot size={170} body="#1A0A06" eye="#FFE9DC" blink={blinkAt(t, 2.8)} happy={t > 3.6 ? 1 : 0} />
-      </div>
-      <div style={{ position: 'absolute', left: 0, right: 0, top: 830, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 820, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
         <Blur t={t} at={1.9} size={40} w={600}>{tagline}</Blur>
         <Blur t={t} at={2.6} size={32} color={shade(A, 0.35)} w={600}>{cta}</Blur>
       </div>
@@ -427,14 +430,17 @@ const FX = [
   [31.2, 'pop', 0.6], [32.1, 'glitch', 0.35], [32.8, 'whoosh', 0.6], [35.0, 'riser', 0.3], [37.5, 'swipe', 0.4], [38.6, 'whoosh', 0.5], [39.0, 'impact', 0.9], [40.5, 'pop', 0.5],
 ];
 
-export function LancamentoZap({ name = 'Stella', accent = '#25D366', tagline = 'Seu atendente no WhatsApp.', cta = 'Link na bio.', music = null, mute = false }) {
+export function LancamentoZap({ name = 'Stella', accent = '#25D366', tagline = 'Sua atendente no WhatsApp.', cta = 'Link na bio.', music = null, voice = [], mute = false }) {
   const frame = useCurrentFrame();
   const T = frame / FPS;
   const A = accent;
   return (
     <AbsoluteFill style={{ background: '#000', overflow: 'hidden' }}>
       {CUTS.map(([a, b, S], i) => (T >= a && T < b ? <S key={i} t={T - a} A={A} name={name} tagline={tagline} cta={cta} /> : null))}
-      {!mute && music && <Audio src={staticFile(music)} volume={0.6} />}
+      {!mute && music && <Audio src={staticFile(music)} volume={voice.length ? 0.32 : 0.6} />}
+      {!mute && voice.map((v, i) => (
+        <Sequence key={'v' + i} from={Math.round(v.at * FPS)} layout="none"><Audio src={staticFile(v.src)} volume={1} /></Sequence>
+      ))}
       {!mute && FX.map(([s, n, v], i) => (
         <Sequence key={i} from={Math.round(s * FPS)} durationInFrames={60} layout="none"><Audio src={staticFile(`sfx2/${n}.wav`)} volume={v} /></Sequence>
       ))}
