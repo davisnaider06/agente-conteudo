@@ -104,7 +104,7 @@ function S3(P) { // roteiro em texto
       <StepHead f={f} fps={fps} n="1" title="o roteiro" />
       <div style={{ position: 'absolute', left: 60, top: 480, width: 890, height: 640, borderRadius: 22, background: '#F4F4F4', padding: 44, boxSizing: 'border-box', boxShadow: '0 30px 80px #000a' }}>
         <div style={mono(18, '#777', 3)}>roteiro.txt</div>
-        <div style={{ fontFamily: BODY, fontSize: 52, lineHeight: 1.3, color: C.bg, marginTop: 26 }}><Typed text={t} f={f} at={8} cps={26} /></div>
+        <div style={{ fontFamily: BODY, fontSize: 52, lineHeight: 1.3, color: C.bg, marginTop: 26 }}><Typed text={t} f={f} at={4} cps={48} /></div>
       </div>
     </>
   );
@@ -253,7 +253,7 @@ function S9(P) { // descrever com precisão
       <Label f={f} fps={fps}>a parte difícil</Label>
       <div style={{ position: 'absolute', left: 60, top: 360, width: 890, borderRadius: 26, background: C.surf, border: `2px solid ${C.ink}`, padding: 40, boxSizing: 'border-box' }}>
         <div style={mono(20, C.mut, 4)}>prompt</div>
-        <div style={{ fontFamily: BODY, fontSize: 46, lineHeight: 1.32, color: C.ink, marginTop: 22, minHeight: 360 }}><Typed text={t} f={f} at={6} cps={34} /></div>
+        <div style={{ fontFamily: BODY, fontSize: 46, lineHeight: 1.32, color: C.ink, marginTop: 22, minHeight: 360 }}><Typed text={t} f={f} at={3} cps={62} /></div>
       </div>
       {f >= res ? <div style={{ position: 'absolute', left: 60, top: 1000, display: 'flex', alignItems: 'center', gap: 16, opacity: lin(f, res, res + 8) }}>
         <Check s={48} /><span style={mono(26, C.ink, 4)}>o resto, a IA faz</span></div> : null}
