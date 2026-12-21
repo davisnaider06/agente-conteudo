@@ -29,7 +29,7 @@ function AutoPost({ f, fps, post }) {
             {[0, 1, 2].map((k) => <div key={k} style={{ position: 'absolute', left: 30 + k * 20, top: 60 + k * 90, width: 200 - k * 40, height: 26, borderRadius: 13, background: '#ffffff22' }} />)}
             <div style={{ position: 'absolute', right: 24, bottom: 20, ...mono(16, C.ink, 2) }}>▶ reel</div>
           </div>
-          <div style={{ ...mono(18, C.ink, 2), marginTop: 18, textTransform: 'none' }}>publicado agora · sem revisão</div>
+          <div style={{ ...mono(18, C.ink, 2), marginTop: 18, textTransform: 'none' }}>postado · sem revisão</div>
         </div>
       )}
     </AbsoluteFill>
@@ -43,11 +43,11 @@ function S1(P) { // criei uma IA que posta sozinha... o cliente detestou
   return (
     <>
       <Label f={f} fps={fps}>projeto real · 2026</Label>
-      <Phone f={f} tilt={1} y={350} w={400}><AutoPost f={f} fps={fps} post={post} /></Phone>
-      <div style={{ position: 'absolute', left: 60, top: 360, opacity: lin(f, 4, 14), ...mono(22, C.ink, 4) }}>agente de IA</div>
-      <div style={{ position: 'absolute', left: 60, top: 400, opacity: lin(f, 8, 18), ...mono(18, C.mut, 3) }}>roteiro · imagem · voz · post</div>
-      <Stamp f={f} at={hate} fps={fps} text="REPROVADO" y={760} size={112} />
-      {f >= hate ? <div style={{ position: 'absolute', left: CX, top: 900, transform: 'translateX(-50%)', opacity: lin(f, hate + 8, hate + 16), ...mono(24, C.red, 6) }}>— primeiro cliente</div> : null}
+      <Phone f={f} tilt={1} x={CX - 190} y={420} w={380}><AutoPost f={f} fps={fps} post={post} /></Phone>
+      <div style={{ position: 'absolute', left: 60, top: 340, opacity: lin(f, 4, 14), ...mono(22, C.ink, 4) }}>agente de IA</div>
+      <div style={{ position: 'absolute', left: 60, top: 376, opacity: lin(f, 8, 18), ...mono(18, C.mut, 3) }}>roteiro · imagem · voz · post</div>
+      <Stamp f={f} at={hate} fps={fps} text="REPROVADO" y={800} size={112} />
+      {f >= hate ? <div style={{ position: 'absolute', left: CX, top: 940, transform: 'translateX(-50%)', opacity: lin(f, hate + 8, hate + 16), ...mono(24, C.red, 6) }}>— primeiro cliente</div> : null}
     </>
   );
 }
@@ -295,9 +295,11 @@ function S10(P) { // comece pequeno
   const { f, fps } = P;
   const peq = cue(P, 'pequeno', 0, 2), meio = cue(P, 'meio', 0, 4);
   const a = sp(f, peq - 6, fps), b = sp(f, meio - 4, fps);
+  const h0 = sp(f, 0, fps);
   return (
     <>
-      <div style={{ position: 'absolute', left: 60, top: 400, width: 890, opacity: a, transform: `translateY(${(1 - a) * 40}px)`, ...disp(120, C.ink, 700), letterSpacing: -4 }}>Comece<br />pequeno.</div>
+      <div style={{ position: 'absolute', left: 60, top: 300, width: 890, opacity: h0 * (1 - lin(f, peq - 8, peq) * 0.6), transform: `translateY(${(1 - h0) * 30}px)`, ...disp(56, C.mut, 500), letterSpacing: -1.5 }}>Se você está construindo com IA:</div>
+      <div style={{ position: 'absolute', left: 60, top: 420, width: 890, opacity: a, transform: `translateY(${(1 - a) * 40}px)`, ...disp(120, C.ink, 700), letterSpacing: -4 }}>Comece<br />pequeno.</div>
       <div style={{ position: 'absolute', left: 60, top: 720, width: 890, opacity: b, display: 'flex', alignItems: 'center', gap: 18 }}>
         <div style={{ flex: 1, height: 100, borderRadius: 20, border: `3px solid ${C.line}`, display: 'flex', alignItems: 'center', justifyContent: 'center', ...mono(22, C.mut, 4) }}>IA</div>
         <div style={{ width: 200, height: 130, borderRadius: 20, background: C.ink, display: 'flex', alignItems: 'center', justifyContent: 'center', ...disp(34, C.bg, 700), transform: `scale(${0.9 + b * 0.1})` }}>alguém</div>

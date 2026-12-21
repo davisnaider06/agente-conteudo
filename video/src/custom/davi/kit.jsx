@@ -123,7 +123,7 @@ export function EndCard({ f, fps }) {
       <div style={{ position: 'absolute', left: CX, top: 640, transform: `translate(-50%,-50%) scale(${0.9 + a * 0.1})`, opacity: a, textAlign: 'center' }}>
         <div style={{ width: 200, height: 200, borderRadius: 100, margin: '0 auto', border: `4px solid ${C.ink}`, display: 'flex', alignItems: 'center', justifyContent: 'center', ...disp(92, C.ink, 700) }}>DS</div>
         <div style={{ ...disp(78, C.ink, 700), marginTop: 44 }}>@davisnaider.ai</div>
-        <div style={{ fontFamily: BODY, fontSize: 36, color: C.mut, marginTop: 18 }}>Construindo produtos reais com IA.</div>
+        <div style={{ fontFamily: BODY, fontSize: 34, color: C.mut, marginTop: 18, whiteSpace: 'nowrap' }}>Construindo produtos reais com IA.</div>
       </div>
       <div style={{ position: 'absolute', left: CX, top: 960, transform: `translate(-50%,-50%) scale(${(0.8 + b * 0.2) * (1 - press * 0.06 + press * 0.06)})`, opacity: b,
         padding: '26px 90px', borderRadius: 20, background: press > 0.5 ? C.surf : C.ink, color: press > 0.5 ? C.ink : C.bg, border: `3px solid ${C.ink}`, fontFamily: DISPLAY, fontWeight: 700, fontSize: 52 }}>
