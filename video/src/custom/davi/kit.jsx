@@ -104,7 +104,7 @@ export function Caption({ scene, t, top = 1225 }) {
   if (!c) return null;
   const a = interpolate(t, [c[0].start - 0.08, c[0].start + 0.1], [0, 1], cl);
   return (
-    <div style={{ position: 'absolute', left: 130, width: 700, top, textAlign: 'center', opacity: a, transform: `translateY(${(1 - a) * 20}px)` }}>
+    <div style={{ position: 'absolute', left: 240, width: 600, top, textAlign: 'center', opacity: a, transform: `translateY(${(1 - a) * 20}px)` }}>
       {c.map((w, i) => {
         const on = t >= w.start - 0.03;
         const now = on && t < w.end + 0.05;
@@ -120,12 +120,12 @@ export function EndCard({ f, fps }) {
   const a = sp(f, 0, fps), b = sp(f, 10, fps), press = f > 28 ? sp(f, 28, fps, { damping: 9 }) : 0;
   return (
     <AbsoluteFill style={{ background: C.bg }}>
-      <div style={{ position: 'absolute', left: CX, top: 640, transform: `translate(-50%,-50%) scale(${0.9 + a * 0.1})`, opacity: a, textAlign: 'center' }}>
+      <div style={{ position: 'absolute', left: 540, top: 640, transform: `translate(-50%,-50%) scale(${0.9 + a * 0.1})`, opacity: a, textAlign: 'center' }}>
         <div style={{ width: 200, height: 200, borderRadius: 100, margin: '0 auto', border: `4px solid ${C.ink}`, display: 'flex', alignItems: 'center', justifyContent: 'center', ...disp(92, C.ink, 700) }}>DS</div>
         <div style={{ ...disp(78, C.ink, 700), marginTop: 44 }}>@davisnaider.ai</div>
         <div style={{ fontFamily: BODY, fontSize: 34, color: C.mut, marginTop: 18, whiteSpace: 'nowrap' }}>Construindo produtos reais com IA.</div>
       </div>
-      <div style={{ position: 'absolute', left: CX, top: 960, transform: `translate(-50%,-50%) scale(${(0.8 + b * 0.2) * (1 - press * 0.06 + press * 0.06)})`, opacity: b,
+      <div style={{ position: 'absolute', left: 540, top: 960, transform: `translate(-50%,-50%) scale(${(0.8 + b * 0.2) * (1 - press * 0.06 + press * 0.06)})`, opacity: b,
         padding: '26px 90px', borderRadius: 20, background: press > 0.5 ? C.surf : C.ink, color: press > 0.5 ? C.ink : C.bg, border: `3px solid ${C.ink}`, fontFamily: DISPLAY, fontWeight: 700, fontSize: 52 }}>
         {press > 0.5 ? 'Seguindo' : 'Seguir'}
       </div>
@@ -160,7 +160,7 @@ export function Shell({ scenes, voice, music, SCENES, ENTER, extra, grid = true 
   const dx = kind === 'left' ? inK * 700 : 0, dy = kind === 'up' ? inK * 900 : 0;
   const [defs, flt] = dblur('whip', inK * 40 * (dx ? 1 : 0), inK * 40 * (dy ? 1 : 0));
   // iPhone corta ~100px de cada lado do 9:16 e os ícones ocupam x>830 embaixo: cenas encolhidas p/ x 120..850 (sem rotação/zoom contínuo, que borram o texto)
-  const drift = 'translateX(-20px) scale(0.82)';
+  const drift = 'translateX(35px) scale(0.82)'; // centro do conteúdo (505) vai p/ o centro da tela (540)
   const flash = kind === 'flash' ? interpolate(local, [0, 2, 9], [0.85, 0.6, 0], cl) : kind === 'cut' ? interpolate(local, [0, 4], [0.35, 0], cl) : 0;
   const endF = Math.round(endAt * fps);
   const endIn = interpolate(frame, [endF, endF + 8], [0, 1], cl);
@@ -170,7 +170,7 @@ export function Shell({ scenes, voice, music, SCENES, ENTER, extra, grid = true 
       {grid ? <AbsoluteFill style={{ opacity: 0.5, backgroundImage: `linear-gradient(${C.line}55 1px, transparent 1px), linear-gradient(90deg, ${C.line}55 1px, transparent 1px)`, backgroundSize: '90px 90px', backgroundPosition: `0 ${frame * 0.6}px` }} /> : null}
       <AbsoluteFill style={{ background: `radial-gradient(ellipse at 47% 38%, #ffffff10 0%, transparent 55%)` }} />
       {defs}
-      <AbsoluteFill style={{ transform: `translate(${dx}px, ${dy}px) ${drift}`, transformOrigin: '505px 725px', filter: flt }}>
+      <AbsoluteFill style={{ transform: `translate(${dx}px, ${dy}px) ${drift}`, transformOrigin: '505px 680px', filter: flt }}>
         <Sequence from={from} durationInFrames={durationInFrames} layout="none" key={idx}>
           <Scene {...P} />
         </Sequence>
