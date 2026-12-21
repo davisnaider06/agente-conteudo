@@ -91,6 +91,17 @@ try {
     const tj = path.join(tmp, 'tts.json');
     // fish sem chave no job (teste manual): usa os secrets do repositório, nunca a chave escrita no test_job
     if (job.tts?.provider === 'fish' && !job.tts.key && process.env.FISH_API_KEY) job.tts = { ...job.tts, key: process.env.FISH_API_KEY, voice: job.tts.voice || process.env.FISH_VOICE_ID };
+    // tts.refFile (arquivo do repo): clona a voz desse áudio no Fish (modelo privado) e usa como voz fixa; o id sai no log p/ reusar em tts.voice
+    if (job.tts?.provider === 'fish' && job.tts.refFile && !job.tts.voice && job.tts.key) {
+      const form = new FormData();
+      form.append('type', 'tts'); form.append('title', job.tts.refTitle || path.basename(job.tts.refFile)); form.append('train_mode', 'fast'); form.append('visibility', 'private');
+      form.append('voices', new Blob([fs.readFileSync(path.join(ROOT, job.tts.refFile))], { type: 'audio/mpeg' }), 'ref.mp3');
+      const r = await fetch('https://api.fish.audio/model', { method: 'POST', headers: { authorization: `Bearer ${job.tts.key}` }, body: form });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j._id) throw new Error(`Fish recusou o clone (${r.status}): ${j.message || JSON.stringify(j).slice(0, 150)}`);
+      console.log('FISH_VOZ_CLONADA_ID', j._id);
+      job.tts = { ...job.tts, voice: j._id };
+    }
     fs.writeFileSync(tj, JSON.stringify({ tts: job.tts, script: { scenes: [{ narration: speech, tail: 0.3 }] } }));
     execFileSync('pip', ['install', '-q', 'faster-whisper>=1.2.0'], { stdio: 'inherit' });
     execFileSync('python3', [path.join(ROOT, 'scripts', 'tts.py'), tj, tmp], { stdio: 'inherit' });

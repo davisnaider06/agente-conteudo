@@ -195,6 +195,7 @@ function S7(P) { // troca de cor ao vivo + texto mais rápido
   const peco = cue(P, 'peco', 0, 3.5), rap = cue(P, 'rapido', 0, 6);
   const ci = f < peco ? 0 : Math.min(SWAP.length - 1, 1 + Math.floor((f - peco) / 9));
   const acc = SWAP[ci];
+  const hasRap = P.scene.words.some((w) => w.text.toLowerCase().startsWith('rápido'));
   const speed = f < rap ? 0 : lin(f, rap, rap + 8);
   const typedAt = rap + 2;
   return (
@@ -210,7 +211,7 @@ function S7(P) { // troca de cor ao vivo + texto mais rápido
       <div style={{ position: 'absolute', left: 60, top: 910, display: 'flex', gap: 14 }}>
         {SWAP.map((c, i) => <div key={i} style={{ width: 64, height: 64, borderRadius: 14, background: c, border: i === ci ? `4px solid ${C.ink}` : `4px solid transparent`, outline: i === ci ? `3px solid ${C.bg}` : 'none', outlineOffset: -7 }} />)}
       </div>
-      {f >= rap - 2 ? (
+      {hasRap && f >= rap - 2 ? (
         <div style={{ position: 'absolute', left: 60, top: 1010, width: 890, opacity: lin(f, rap - 2, rap + 4) }}>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={mono(20, C.mut, 4)}>velocidade do texto</span><span style={mono(20, C.ink, 3)}>{speed > 0.5 ? '2×' : '1×'}</span></div>
           <div style={{ height: 12, borderRadius: 6, marginTop: 12, background: C.line }}><div style={{ width: `${45 + speed * 50}%`, height: '100%', borderRadius: 6, background: C.ink }} /></div>
