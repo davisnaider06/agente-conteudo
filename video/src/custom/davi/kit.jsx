@@ -1,6 +1,6 @@
 // Kit dos motions do perfil pessoal @davisnaider.ai (dez/2026). Marca: brands/davisnaider-ai (preto e branco,
 // Space Grotesk + DM Sans + IBM Plex Mono). Sinal vermelho só para erro/reprovado.
-// ÁREA SEGURA do Reels (regra do Davi, 20/12): nada importante em y<250, y>1500 nem x>950 (ícones do Instagram).
+// ÁREA SEGURA do Reels (Davi 20/12 + print iPhone 21/12): iPhone corta ~100px de cada lado; ícones em x>830 de y 1030 a 1670; perfil/legenda y>1500. Cenas encolhidas no Shell p/ x 120..850; legenda x 130..830.
 // Conteúdo das cenas: y 270..1180. Legenda: y 1215..1460. Tudo centralizado em x 60..950 (centro 505).
 import { useEffect, useState } from 'react';
 import { AbsoluteFill, Audio, Sequence, continueRender, delayRender, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig, Easing, random } from 'remotion';
@@ -104,11 +104,11 @@ export function Caption({ scene, t, top = 1225 }) {
   if (!c) return null;
   const a = interpolate(t, [c[0].start - 0.08, c[0].start + 0.1], [0, 1], cl);
   return (
-    <div style={{ position: 'absolute', left: 70, width: 870, top, textAlign: 'center', opacity: a, transform: `translateY(${(1 - a) * 20}px)` }}>
+    <div style={{ position: 'absolute', left: 130, width: 700, top, textAlign: 'center', opacity: a, transform: `translateY(${(1 - a) * 20}px)` }}>
       {c.map((w, i) => {
         const on = t >= w.start - 0.03;
         const now = on && t < w.end + 0.05;
-        return <span key={i} style={{ display: 'inline-block', margin: '0 11px', fontFamily: DISPLAY, fontWeight: 700, fontSize: 70, letterSpacing: -1.5, lineHeight: 1.12,
+        return <span key={i} style={{ display: 'inline-block', margin: '0 8px', fontFamily: DISPLAY, fontWeight: 700, fontSize: 62, letterSpacing: -1.5, lineHeight: 1.12,
           color: now ? C.bg : on ? C.ink : '#ffffff44', background: now ? C.ink : 'transparent', borderRadius: 10, padding: '0 8px', textShadow: now ? 'none' : '0 4px 18px #000' }}>{w.text}</span>;
       })}
     </div>
@@ -159,7 +159,8 @@ export function Shell({ scenes, voice, music, SCENES, ENTER, extra, grid = true 
   const inK = kind === 'up' || kind === 'left' ? interpolate(local, [0, 7], [1, 0], { ...cl, easing: Easing.out(Easing.cubic) }) : 0;
   const dx = kind === 'left' ? inK * 700 : 0, dy = kind === 'up' ? inK * 900 : 0;
   const [defs, flt] = dblur('whip', inK * 40 * (dx ? 1 : 0), inK * 40 * (dy ? 1 : 0));
-  const drift = `scale(${1.0 + local * 0.0005}) rotate(${Math.sin(frame / 90) * 0.4}deg)`;
+  // iPhone corta ~100px de cada lado do 9:16 e os ícones ocupam x>830 embaixo: cenas encolhidas p/ x 120..850 (sem rotação/zoom contínuo, que borram o texto)
+  const drift = 'translateX(-20px) scale(0.82)';
   const flash = kind === 'flash' ? interpolate(local, [0, 2, 9], [0.85, 0.6, 0], cl) : kind === 'cut' ? interpolate(local, [0, 4], [0.35, 0], cl) : 0;
   const endF = Math.round(endAt * fps);
   const endIn = interpolate(frame, [endF, endF + 8], [0, 1], cl);
@@ -169,14 +170,13 @@ export function Shell({ scenes, voice, music, SCENES, ENTER, extra, grid = true 
       {grid ? <AbsoluteFill style={{ opacity: 0.5, backgroundImage: `linear-gradient(${C.line}55 1px, transparent 1px), linear-gradient(90deg, ${C.line}55 1px, transparent 1px)`, backgroundSize: '90px 90px', backgroundPosition: `0 ${frame * 0.6}px` }} /> : null}
       <AbsoluteFill style={{ background: `radial-gradient(ellipse at 47% 38%, #ffffff10 0%, transparent 55%)` }} />
       {defs}
-      <AbsoluteFill style={{ transform: `translate(${dx}px, ${dy}px) ${drift}`, filter: flt }}>
+      <AbsoluteFill style={{ transform: `translate(${dx}px, ${dy}px) ${drift}`, transformOrigin: '505px 725px', filter: flt }}>
         <Sequence from={from} durationInFrames={durationInFrames} layout="none" key={idx}>
           <Scene {...P} />
         </Sequence>
       </AbsoluteFill>
       {!ending ? <Caption scene={scenes[idx]} t={t} /> : null}
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 55%, #000000b0 100%)', pointerEvents: 'none' }} />
-      <AbsoluteFill style={{ opacity: 0.05, backgroundImage: 'radial-gradient(#ffffff 0.8px, transparent 1.2px)', backgroundSize: '5px 5px', backgroundPosition: `${(frame * 7) % 5}px ${(frame * 3) % 5}px`, pointerEvents: 'none' }} />
       <AbsoluteFill style={{ background: '#FFFFFF', opacity: flash, pointerEvents: 'none' }} />
       {ending ? <AbsoluteFill style={{ opacity: endIn }}><Sequence from={endF} layout="none"><EndCard f={frame - endF} fps={fps} /></Sequence></AbsoluteFill> : null}
       {scenes.map((s, i) => (i > 0 && ENTER[i] !== 'none' ? <Sfx key={`w${i}`} at={Math.round(starts[i] * fps) - 5} name={ENTER[i] === 'cut' || ENTER[i] === 'flash' ? 'impact' : 'whoosh'} volume={ENTER[i] === 'cut' || ENTER[i] === 'flash' ? 0.55 : 0.38} /> : null))}
