@@ -1,0 +1,10 @@
+Eu criei uma IA que faz e posta vídeos no Instagram sozinha. O primeiro cliente detestou. | celular postando sozinho; carimbo REPROVADO
+Ela escrevia o roteiro, gerava as imagens, colocava a voz e postava. Ninguém tocava em nada. | pipeline automático: roteiro, imagem, voz, postar
+E o problema estava justamente aí. | pipeline trava, tudo fica vermelho/cinza
+Ela fazia tudo, e fazia tudo mais ou menos. Roteiro sem nexo. Imagem que não combinava com a fala. Personagem que virava cachorro no meio do vídeo. | lista de defeitos com X; boneco vira cachorro
+Eu tirei três lições. | número 3 gigante
+Um: automatizar tudo de primeira é o jeito mais rápido de fazer tudo mal. | lição 1
+Dois: o cliente não queria mais vídeos. Queria poucos e bons. | lição 2: muitos quadrados viram poucos
+Três: a IA produz muito bem, mas quem decide o que vai ao ar ainda é uma pessoa. | lição 3: IA produz, pessoa decide
+Hoje eu crio cada vídeo junto com a IA, reviso, e o cliente aprova no celular antes de postar. A IA ficou com o trabalho chato, e eu fiquei com as decisões. | fluxo novo em 3 caixas + botão Aprovar
+Se você está construindo com IA, comece pequeno e deixe alguém no meio do caminho. Me segue que eu mostro o resto. | fechamento @davisnaider.ai

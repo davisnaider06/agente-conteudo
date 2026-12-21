@@ -1,0 +1,10 @@
+Ninguém editou esse vídeo. Ninguém abriu o After Effects. Ele foi escrito em código, por uma IA. | timeline de editor riscada; código digitando
+São três passos. | número 3
+Primeiro, eu escrevo o roteiro, só o texto, do jeito que eu falaria. | passo 1: bloco de texto do roteiro
+Segundo, eu peço pro Claude transformar cada frase numa cena: o que entra, quando entra, a cor e o movimento. | passo 2: frase vira cena com 4 etiquetas
+Ele escreve isso numa ferramenta chamada Remotion, que monta vídeo como se fosse um site. Cada letra, cada caixa e cada movimento que você está vendo agora é uma linha de código. | código real desta composição + janela de navegador
+Terceiro, o computador desenha quadro por quadro. Sessenta segundos em alta resolução, pronto pro Reels. | passo 3: contador de quadros, barra de render, 1080x1920
+Quer trocar uma cor? Eu não abro timeline nenhuma. Eu peço, e o vídeo inteiro se ajusta. Quer o texto entrando mais rápido? Mesma coisa. | troca de cor ao vivo
+Custo extra pra fazer esse aqui: zero. Ferramenta gratuita e render no meu próprio computador. | R$ 0
+A parte difícil é descrever com precisão o que você quer ver. O resto a IA faz. | frase final
+Me segue que eu mostro os bastidores dos próximos. | fechamento @davisnaider.ai
