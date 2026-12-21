@@ -91,6 +91,18 @@ try {
     const tj = path.join(tmp, 'tts.json');
     // fish sem chave no job (teste manual): usa os secrets do repositório, nunca a chave escrita no test_job
     if (job.tts?.provider === 'fish' && !job.tts.key && process.env.FISH_API_KEY) job.tts = { ...job.tts, key: process.env.FISH_API_KEY, voice: job.tts.voice || process.env.FISH_VOICE_ID };
+    if (job.tts?.provider === 'fish' && !job.tts.key) throw new Error('Fish sem chave: falta o segredo FISH_API_KEY no GitHub (sem ele a voz cairia no Edge)');
+    // tts.voiceName: acha na conta do Fish o modelo próprio com esse título (ex.: "voz davi 1") e usa o id dele
+    if (job.tts?.provider === 'fish' && job.tts.voiceName && !job.tts.voice) {
+      const r = await fetch(`https://api.fish.audio/model?self=true&page_size=100&title=${encodeURIComponent(job.tts.voiceName)}`, { headers: { authorization: `Bearer ${job.tts.key}` } });
+      const j = await r.json().catch(() => ({}));
+      const want = job.tts.voiceName.trim().toLowerCase();
+      const items = j.items || [];
+      const m = items.find((x) => (x.title || '').trim().toLowerCase() === want) || items[0];
+      console.log('fish modelos:', items.map((x) => `${x.title}=${x._id}`).join(' | ') || `nenhum (${r.status})`);
+      if (!m) throw new Error(`Fish: não achei a voz "${job.tts.voiceName}" na conta`);
+      job.tts = { ...job.tts, voice: m._id };
+    }
     // tts.refFile (arquivo do repo): clona a voz desse áudio no Fish (modelo privado) e usa como voz fixa; o id sai no log p/ reusar em tts.voice
     if (job.tts?.provider === 'fish' && job.tts.refFile && !job.tts.voice && job.tts.key) {
       const form = new FormData();
