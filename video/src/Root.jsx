@@ -20,6 +20,7 @@ import { FraseACena } from './custom/FraseACena.jsx';
 import { DaIaALocacao } from './custom/DaIaALocacao.jsx';
 import { IaReprovada } from './custom/davi/IaReprovada.jsx';
 import { NinguemEditou } from './custom/davi/NinguemEditou.jsx';
+import { LancamentoZap, LANCAMENTO_SECONDS } from './custom/davi/LancamentoZap.jsx';
 
 export const FPS = 30;
 const sample = {
@@ -50,6 +51,7 @@ export const Root = () => (
   <Composition id="IaReprovada" component={IaReprovada} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="NinguemEditou" component={NinguemEditou} fps={FPS} width={1080} height={1920} durationInFrames={90} defaultProps={{ scenes: [{ narration: 'Exemplo', start: 0, end: 1, words: [{ text: 'Exemplo', start: 0, end: 1 }] }], voice: null, music: null, total: 3 }} calculateMetadata={({ props }) => ({ durationInFrames: Math.ceil((props.total || 3) * FPS) })} />
   <Composition id="InsertAd" component={InsertAd} fps={FPS} width={1080} height={1920} durationInFrames={Math.round(INSERT_AD_SECONDS * FPS)} defaultProps={{ feed: [], music: null }} />
+  <Composition id="LancamentoZap" component={LancamentoZap} fps={FPS} width={1920} height={1080} durationInFrames={Math.round(LANCAMENTO_SECONDS * FPS)} defaultProps={{ music: null }} />
   <Composition id="InsertPlay" component={InsertPlay} fps={FPS} width={1920} height={1080} durationInFrames={Math.round(INSERT_PLAY_SECONDS * FPS)} defaultProps={{ music: null }} />
   <Composition id="InsertPlayV" component={InsertPlayV} fps={FPS} width={1080} height={1920} durationInFrames={Math.round(INSERT_PLAY_SECONDS * FPS)} defaultProps={{ music: null }} />
   {/* sob medida automático: motion em 1080x1920; mascote/história no tamanho do molde (720x1280) com a camada escrita por cima */}
