@@ -427,7 +427,7 @@ const FX = [
   [31.2, 'pop', 0.6], [32.1, 'glitch', 0.35], [32.8, 'whoosh', 0.6], [35.0, 'riser', 0.3], [37.5, 'swipe', 0.4], [38.6, 'whoosh', 0.5], [39.0, 'impact', 0.9], [40.5, 'pop', 0.5],
 ];
 
-export function LancamentoZap({ name = 'Zappy', accent = '#25D366', tagline = 'Seu atendente no WhatsApp.', cta = 'Comenta ZAP que eu te mando o acesso.', music = null, mute = false }) {
+export function LancamentoZap({ name = 'Stella', accent = '#25D366', tagline = 'Seu atendente no WhatsApp.', cta = 'Link na bio.', music = null, mute = false }) {
   const frame = useCurrentFrame();
   const T = frame / FPS;
   const A = accent;
