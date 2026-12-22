@@ -13,6 +13,7 @@ import { publishCarousel, publishReel, accountStats, recentPerformance, performa
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
+import { inspect } from './enquadro.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
 import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V, fillChallenge } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
@@ -274,7 +275,7 @@ async function sendReelVideo(client, reel, buf) {
   else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
   kb.text(reel.manual ? '✏️ Pedir ajuste' : '✏️ Ajustar roteiro', `radj:${client.id}`);
   kb.text('🗑️ Descartar', `rdel:${client.id}`);
-  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, ...(reel.manual ? {} : { width: 720, height: 1280 }) });
+  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, ...(reel.manual ? { width: 1080, height: 1920 } : { width: 720, height: 1280 }) });
   await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
   if (!isAdmin(reel.chatId)) await notifyAdmins(bot, `🎬 Vídeo do reel de ${client.name} pronto, aguardando o cliente autorizar a postagem.`, reel.chatId);
 }
@@ -755,17 +756,39 @@ function telegramPreview(buf) {
     return fs.readFileSync(path.join(dir, 'out.mp4'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-async function deliverManual(ctx, c, buf, caption, cur, chatId) {
+// A entrega para primeiro no admin: confere formato/qualidade e mostra o que o celular corta e o Instagram cobre.
+// Só vai para o cliente quando o admin toca em "Mandar para o cliente" (rsend).
+async function deliverManual(ctx, c, raw, caption, cur, chatId) {
+  await ctx.reply('🔎 Conferindo formato e enquadramento...');
+  const { buf, info, errors, warnings, sheet } = await inspect(raw);
+  if (errors.length) return ctx.reply(`❌ Não entreguei para ${c.name}. O vídeo sairia errado no Instagram:\n\n${errors.map((e) => `• ${e}`).join('\n')}`);
   const id = crypto.randomUUID().slice(0, 8);
   const title = caption.split('\n')[0].slice(0, 80);
-  if (cur?.videoUrl) deleteFiles(`${c.id}/${cur.id}/`).catch(() => {});
   const videoUrl = await uploadBuffer(buf, `${c.id}/${id}/reel.mp4`, 'video/mp4');
-  state.reels[c.id] = { id, title, captionFull: caption, videoUrl, chatId, only: ownBotOf(c), status: 'ready', manual: true, slot: null };
+  if (cur?.videoUrl) deleteFiles(`${c.id}/${cur.id}/`).catch(() => {});
+  state.reels[c.id] = { id, title, captionFull: caption, videoUrl, chatId, only: ownBotOf(c), status: 'review', manual: true, slot: null };
   save();
-  const big = buf.length > 48e6;
-  if (big) await ctx.reply(`🗜️ Vídeo com ${Math.round(buf.length / 1e6)} MB: o cliente recebe uma prévia comprimida no Telegram; o Instagram recebe o original.`);
-  await sendReelVideo(c, state.reels[c.id], telegramPreview(buf));
-  return ctx.reply(`✅ Entregue para ${c.name} (${Math.round(buf.length / 1e6)} MB${big ? ', prévia comprimida no Telegram' : ''}). Te aviso quando aprovar ou descartar.`);
+  const text = `📐 ${c.name}: ${info.width}x${info.height}, ${Math.round(info.duration)}s, ${info.mbps.toFixed(1)} Mbps\n\n`
+    + (sheet ? 'Vermelho = o celular corta. Amarelo = fica embaixo dos botões e da legenda do Instagram. Se tiver texto ou rosto importante nessas faixas, corrija antes de mandar.' : '⚠️ Não consegui montar a imagem de conferência. Confira o enquadramento no vídeo.')
+    + warnings.map((w) => `\n\n⚠️ ${w}`).join('');
+  const reply_markup = new InlineKeyboard().text('✅ Mandar para o cliente', `rsend:${c.id}:${id}`).row().text('🗑️ Descartar', `rdel:${c.id}`);
+  return sheet ? ctx.replyWithPhoto(new InputFile(sheet, 'enquadramento.jpg'), { caption: text, reply_markup }) : ctx.reply(text, { reply_markup });
+}
+async function sendReviewed(ctx, c, reel) {
+  reel.status = 'ready'; save(); // antes do envio: o segundo toque no botão não manda duas vezes
+  try {
+    const r = await fetch(reel.videoUrl, { signal: AbortSignal.timeout(120e3) });
+    if (!r.ok) throw new Error(`arquivo do vídeo respondeu ${r.status}`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const big = buf.length > 48e6;
+    if (big) await ctx.reply(`🗜️ Vídeo com ${Math.round(buf.length / 1e6)} MB: o cliente recebe uma prévia comprimida no Telegram; o Instagram recebe o original.`);
+    await sendReelVideo(c, reel, telegramPreview(buf));
+    return ctx.reply(`✅ Entregue para ${c.name} (${Math.round(buf.length / 1e6)} MB${big ? ', prévia comprimida no Telegram' : ''}). Te aviso quando aprovar ou descartar.`);
+  } catch (e) {
+    console.error('rsend', e);
+    if (state.reels[c.id] === reel && reel.status === 'ready') { reel.status = 'review'; save(); }
+    return ctx.reply(`❌ Não consegui mandar para o cliente: ${e.message.slice(0, 200)}\nPode tocar no botão de novo.`);
+  }
 }
 
 function setupBot(bot, only) {
@@ -819,7 +842,7 @@ function setupBot(bot, only) {
         await new Promise((ok) => setTimeout(ok, 3000));
       }
       if (!r?.ok) throw new Error(`download ${r?.status}`);
-      return deliverManual(ctx, c, Buffer.from(await r.arrayBuffer()), caption, cur, chatId);
+      return await deliverManual(ctx, c, Buffer.from(await r.arrayBuffer()), caption, cur, chatId);
     } catch (e) {
       console.error('entregar', e);
       return ctx.reply(`❌ Não consegui entregar: ${e.message.slice(0, 200)}`);
@@ -842,7 +865,7 @@ function setupBot(bot, only) {
     await ctx.reply('⬇️ Baixando o vídeo do link...');
     try {
       const buf = await downloadVideoLink(url);
-      return deliverManual(ctx, c, buf, caption, cur, chatId);
+      return await deliverManual(ctx, c, buf, caption, cur, chatId);
     } catch (e) {
       console.error('entregar link', e);
       return ctx.reply(`❌ Não consegui entregar: ${e.message.slice(0, 300)}`);
@@ -1310,6 +1333,16 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     }
   });
 
+  // Vídeo conferido pelo admin -> segue para o cliente
+  bot.callbackQuery(/^rsend:([^:]+):(\w+)$/, async (ctx) => {
+    if (!isAdmin(ctx.chat.id)) return ctx.answerCallbackQuery('Sem permissão.');
+    await ctx.answerCallbackQuery();
+    const c = clientById(ctx.match[1]), reel = c && state.reels[c.id];
+    if (!reel || reel.id !== ctx.match[2]) return ctx.reply('Essa versão não existe mais. Use a entrega mais recente.');
+    if (reel.status !== 'review') return ctx.reply('Esse vídeo já foi para o cliente.');
+    return sendReviewed(ctx, c, reel);
+  });
+
   bot.callbackQuery(/^(rok|radj|rnew|rpub|rdel|rsch):(.+)$/, async (ctx) => {
     const [, action, clientId] = ctx.match;
     const c = clientById(clientId);
@@ -1322,6 +1355,8 @@ ${PUBLIC_URL}/convite/${t.invite}`);
       return produceReel(bot, chatId, c, {}, only);
     }
     if (!reel) return ctx.reply(isAdmin(chatId) ? 'Esse reel não existe mais. Peça outro com /reel.' : 'Esse vídeo não está mais disponível. O próximo chega aqui sozinho.');
+    // versão nova ainda na conferência do admin: botões da versão antiga, no chat do cliente, não mexem nela
+    if (reel.status === 'review' && !(action === 'rdel' && isAdmin(chatId))) return ctx.reply(isAdmin(chatId) ? 'Esse vídeo está em conferência. Toque em "Mandar para o cliente" primeiro.' : 'A nova versão está em revisão e chega aqui em breve.');
     if (action === 'radj') {
       if (['rendering', 'publishing'].includes(reel.status) && !stale(reel)) return ctx.reply('⏳ Espere o vídeo atual terminar para pedir ajuste.');
       reel.awaitingFeedback = chatId; save();
