@@ -13,7 +13,7 @@ import { publishCarousel, publishReel, accountStats, recentPerformance, performa
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
-import { inspect } from './enquadro.mjs';
+import { inspect, telegramMeta } from './enquadro.mjs';
 import { themeFromVirals, analyzeViral, viralList, clearVirals, viralText, ingestTrends } from './viral.mjs';
 import { bankOf, saveBank, generateThemeBatch, takeApproved, approvedLeft, pendingCount, LOW as THEMES_LOW, THEMES_V, fillChallenge } from './themes.mjs';
 import { generateReelScript, generateStoryScript, generateMascotScript, scriptText, brandForVideo, newJobToken, dispatchRender } from './reel.mjs';
@@ -262,8 +262,11 @@ async function startRender(bot, chatId, client, quiet = false) {
 
 async function sendReelVideo(client, reel, buf) {
   const bot = botFor(reel.only);
+  // sem estas medidas o Telegram mostra quadrado/esticado todo vídeo acima de ~10 MB
+  const { thumb, ...size } = await telegramMeta(buf).catch((e) => { console.error('telegramMeta', e.message); return { width: 1080, height: 1920 }; });
+  const video = { supports_streaming: true, ...size, ...(thumb ? { thumbnail: new InputFile(thumb, 'capa.jpg') } : {}) };
   if (reel.auto && reel.slot) { // agenda automática: sem botões, posta sozinho no horário
-    await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, width: 720, height: 1280 });
+    await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), video);
     if (reel.slot - 5 * 60e3 > Date.now()) {
       reel.status = 'scheduled'; reel.scheduledBy = reel.chatId; save();
       return bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n🤖 Posto sozinho ${fmtSlot(reel.slot)}.`, { reply_markup: new InlineKeyboard().text('📤 Postar agora', `rpub:${client.id}`).text('🗑️ Descartar', `rdel:${client.id}`) });
@@ -275,7 +278,7 @@ async function sendReelVideo(client, reel, buf) {
   else kb.text('📤 Postar no Instagram', `rpub:${client.id}`).row();
   kb.text(reel.manual ? '✏️ Pedir ajuste' : '✏️ Ajustar roteiro', `radj:${client.id}`);
   kb.text('🗑️ Descartar', `rdel:${client.id}`);
-  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), { supports_streaming: true, ...(reel.manual ? { width: 1080, height: 1920 } : { width: 720, height: 1280 }) });
+  await bot.api.sendVideo(reel.chatId, new InputFile(buf, 'reel.mp4'), video);
   await bot.api.sendMessage(reel.chatId, `✅ Vídeo pronto: ${reel.title}\n\nPosso postar no Instagram com esta legenda?\n\n${reel.captionFull}`, { reply_markup: kb });
   if (!isAdmin(reel.chatId)) await notifyAdmins(bot, `🎬 Vídeo do reel de ${client.name} pronto, aguardando o cliente autorizar a postagem.`, reel.chatId);
 }

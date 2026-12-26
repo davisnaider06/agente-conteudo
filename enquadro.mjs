@@ -96,6 +96,23 @@ export async function inspect(buf) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
+/** Medidas, duração e miniatura para o sendVideo. Acima de ~10 MB o Telegram não lê isso do arquivo:
+ *  registra 320x320 sem miniatura, e o vídeo vertical aparece quadrado/esticado no celular do cliente. */
+export async function telegramMeta(buf) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgm-'));
+  try {
+    const src = path.join(dir, 'in.mp4'), jpg = path.join(dir, 't.jpg');
+    fs.writeFileSync(src, buf);
+    const { width, height, duration } = await probe(src);
+    let thumb = null;
+    try {
+      await run('ffmpeg', ['-y', '-v', 'error', '-threads', '1', '-ss', String(Math.min(1, duration / 2)), '-i', src, '-frames:v', '1', '-vf', 'scale=320:320:force_original_aspect_ratio=decrease,setsar=1', '-q:v', '5', jpg], { timeout: 60e3 });
+      thumb = fs.readFileSync(jpg);
+    } catch (e) { console.error('miniatura', e.message); }
+    return { width, height, duration: Math.round(duration), thumb };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [file, out] = process.argv.slice(2);
   const info = await probe(file), res = check(info);

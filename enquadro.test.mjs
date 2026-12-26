@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { inspect } from './enquadro.mjs';
+import { inspect, telegramMeta } from './enquadro.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enqt-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -34,3 +34,10 @@ test('16:9, 720p comprimido e vídeo curto são barrados', async () => {
   assert.match((await inspect(make('1080x1920', [], 2))).errors[0], /duração/);
 });
 test('arquivo corrompido dá erro em vez de passar', () => assert.rejects(inspect(Buffer.from('nada'))));
+test('telegramMeta devolve as medidas reais e miniatura vertical dentro do limite do Telegram', async () => {
+  const { thumb, ...m } = await telegramMeta(make('1080x1920'));
+  assert.deepEqual(m, { width: 1080, height: 1920, duration: 4 });
+  const f = path.join(dir, 't.jpg'); fs.writeFileSync(f, thumb);
+  assert.equal(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f]).toString().trim(), '180,320');
+  assert.ok(thumb.length < 200e3);
+});
