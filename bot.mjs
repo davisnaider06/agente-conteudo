@@ -9,7 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { generateCarousel } from './pipeline.mjs';
-import { publishCarousel, publishReel, accountStats, recentPerformance, performanceReport } from './instagram.mjs';
+import { publishCarousel, publishReel, findPosted, accountStats, recentPerformance, performanceReport } from './instagram.mjs';
 import { researchNiche } from './research.mjs';
 import { PLANS, STYLES, nextSlot, fmtSlot, parseTime, styleForSlot, todayAt } from './schedule.mjs';
 import { critiqueReel } from './qa.mjs';
@@ -290,7 +290,9 @@ async function publishReelFor(bot, chatId, client) {
   reel.status = 'publishing'; save();
   await bot.api.sendMessage(chatId, '📤 Postando o reel no Instagram (o Instagram processa o vídeo, leva 1 a 3 minutos)...');
   try {
+    console.log(`postando reel ${reel.id} (${client.id})`);
     const link = await publishReel({ ...ig, videoUrl: reel.videoUrl, caption: reel.captionFull });
+    console.log(`reel publicado (${client.id}): ${link}`);
     if (reel.slot) state.doneSlots[client.id] = Math.max(state.doneSlots[client.id] ?? 0, reel.slot);
     delete state.reels[client.id]; save();
     deleteFiles(`${client.id}/${reel.id}/`).catch(() => {});
@@ -303,6 +305,34 @@ async function publishReelFor(bot, chatId, client) {
     save();
     await bot.api.sendMessage(chatId, `❌ Falha ao postar o reel: ${e.message}\nO vídeo continua salvo, pode tentar de novo no botão.`);
     await notifyAdmins(bot, `❌ Falha ao postar reel (${client.name}): ${e.message}`, chatId);
+  }
+}
+
+// Postagem que alguém já aprovou (tocou em Postar) e falhou: refaz sem precisar de outro toque.
+// Roda quando o servidor liga e no comando /postar. Confere antes se o post já não saiu.
+const resuming = new Set();
+async function resumePublish(client, chatId) {
+  const reel = state.reels[client.id];
+  if (!reel || reel.status !== 'ready' || !reel.failedAt || resuming.has(client.id)) return false;
+  resuming.add(client.id);
+  try {
+    const bot = botFor(reel.only), ig = igOf(client);
+    const link = await findPosted({ ...ig, caption: reel.captionFull, since: reel.failedAt - 15 * 60e3 });
+    if (state.reels[client.id] !== reel || reel.status !== 'ready') return false; // alguém tocou em Postar ou descartou nesse meio tempo
+    if (link) {
+      delete state.reels[client.id]; save();
+      await notifyAdmins(bot, `✅ O reel de ${client.name} já estava publicado: ${link}`);
+      return true;
+    }
+    await publishReelFor(bot, chatId ?? reel.chatId, client);
+    return true;
+  } finally { resuming.delete(client.id); }
+}
+function resumeFailedPosts() {
+  for (const c of clients) {
+    const reel = state.reels[c.id];
+    if (reel?.manual && reel.status === 'ready' && reel.failedAt && Date.now() - reel.failedAt < 12 * 3600e3 && (reel.fails ?? 0) < 3)
+      resumePublish(c).catch((e) => { console.error('retomar postagem', c.id, e); notifyAdmins(null, `❌ Não consegui retomar a postagem de ${c.name}: ${e.message}`); });
   }
 }
 
@@ -911,6 +941,19 @@ ${PUBLIC_URL}/convite/${t.invite}`);
     return ctx.api.sendMessage(chat, `✅ Pronto, ${t.name}! Seu Telegram está conectado ao agente de conteúdo.\n\n${CLIENT_INFO}`).catch((e) => ctx.reply(`(não consegui avisar o cliente: ${e.message})`));
   });
 
+  // refaz na hora uma postagem já aprovada que falhou, sem novo toque do cliente
+  bot.command('postar', async (ctx) => {
+    if (!isAdmin(ctx.chat.id)) return;
+    const c = clientById(ctx.match.trim());
+    if (!c) return ctx.reply('Use: /postar <id-do-cliente> (ids em /clientes)');
+    const reel = state.reels[c.id];
+    if (!reel) return ctx.reply(`${c.name} não tem vídeo esperando.`);
+    if (reel.status === 'publishing') return ctx.reply('⏳ Já estou postando.');
+    if (reel.status !== 'ready' || !reel.failedAt) return ctx.reply(`Esse comando só refaz postagem que o cliente aprovou e falhou. O vídeo de ${c.name} ainda não foi aprovado.`);
+    // sem esperar: a postagem leva minutos e o Telegram reenviaria o comando
+    resumePublish(c, ctx.chat.id).catch((e) => { console.error('/postar', e); ctx.reply(`❌ Não consegui postar: ${e.message}`).catch(() => {}); });
+  });
+
   bot.command('gastos', (ctx) => {
     if (!isAdmin(ctx.chat.id)) return;
     ctx.reply(`💰 ${summary()}`);
@@ -1460,6 +1503,8 @@ http.createServer(async (req, res) => {
   res.setHeader('Content-Type', file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.png') ? 'image/png' : 'image/jpeg');
   fs.createReadStream(file).pipe(res);
 }).listen(PORT, () => console.log(`Arquivos em :${PORT}/out`));
+// espera a versão anterior do servidor sair do ar e o endereço público (de onde o Instagram baixa o vídeo) responder
+setTimeout(resumeFailedPosts, Number(process.env.RESUME_DELAY_MS ?? 45e3));
 
 for (const [i, { bot, only }] of bots.entries()) {
   bot.catch((err) => console.error(`Bot ${only ?? 'principal'}:`, err.error));
