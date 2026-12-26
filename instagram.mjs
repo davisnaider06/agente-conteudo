@@ -2,15 +2,37 @@
 //  - token do "Login do Instagram" (cadastro pelo site, começa com IG...) -> graph.instagram.com
 //  - token de Página do Facebook (configuração manual)                    -> graph.facebook.com
 // Publicação exige que as imagens estejam em URL PÚBLICA (o servidor serve /out em PUBLIC_URL).
+import net from 'node:net';
+
+// O Node desiste de cada endereço em 250 ms. No servidor grátis (pouca CPU) isso derrubava a conexão com a Meta
+// no meio da postagem ("fetch failed" / ETIMEDOUT).
+net.setDefaultAutoSelectFamilyAttemptTimeout(5000);
+
 const V = process.env.IG_GRAPH_VERSION || 'v23.0';
 const hostFor = (token = '') => (token.startsWith('IG') ? `https://graph.instagram.com/${V}` : `https://graph.facebook.com/${V}`);
+
+// Falhas em que a conexão nem abriu: o pedido não chegou ao Instagram, então repetir não duplica post.
+const NOT_SENT = new Set(['ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+const notSent = (e) => NOT_SENT.has(e.cause?.code) && !['read', 'write'].includes(e.cause?.syscall);
+
+/** fetch que repete falha de rede: consulta (GET) sempre; envio (POST) só se o pedido não chegou a sair. */
+export async function fetchRetry(url, opts = {}, waits = [2000, 5000, 10000]) {
+  for (let i = 0; ; i++) {
+    try { return await fetch(url, opts); }
+    catch (e) {
+      if (i >= waits.length || !((opts.method || 'GET') === 'GET' || notSent(e))) throw e;
+      console.error(`Instagram: rede falhou (${e.cause?.code || e.message}), tentativa ${i + 2}`);
+      await new Promise((ok) => setTimeout(ok, waits[i]));
+    }
+  }
+}
 
 async function call(method, path, params) {
   const url = new URL(`${hostFor(params.access_token)}/${path}`);
   const body = new URLSearchParams(params);
   const res = method === 'GET'
-    ? await fetch(`${url}?${body}`)
-    : await fetch(url, { method, body });
+    ? await fetchRetry(`${url}?${body}`)
+    : await fetchRetry(url, { method, body });
   const json = await res.json();
   if (json.error) throw new Error(`Instagram: ${json.error.message}`);
   return json;
@@ -48,8 +70,9 @@ export async function publishReel({ igUserId, token, videoUrl, caption }) {
   const { id } = await call('POST', `${igUserId}/media`, { media_type: 'REELS', video_url: videoUrl, caption, share_to_feed: 'true', access_token: token });
   await waitReady(id, token, 75); // vídeo demora mais para processar (até ~5 min)
   const { id: mediaId } = await call('POST', `${igUserId}/media_publish`, { creation_id: id, access_token: token });
-  const { permalink } = await call('GET', mediaId, { fields: 'permalink', access_token: token });
-  return permalink;
+  // já está publicado: falha ao buscar o link não pode virar "falha ao postar" (o cliente tocaria de novo e duplicaria)
+  return call('GET', mediaId, { fields: 'permalink', access_token: token }).then((x) => x.permalink)
+    .catch((e) => { console.error('permalink', e.message); return 'publicado (abra o perfil para ver)'; });
 }
 
 /** Resumo dos últimos posts, para o agente saber o que funciona na conta */
